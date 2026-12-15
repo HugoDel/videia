@@ -86,7 +86,7 @@ def test_main_window_analysis_fills_timeline(qtbot: QtBot, tmp_path: Path) -> No
     qtbot.waitUntil(lambda: len(win.project.timeline) == 3, timeout=5000)
     assert calls == [(1, False)]
     assert "3 plan(s)" in win.status.text()
-    assert len(win.timeline.item_rects()) == 3
+    assert len(win.timeline.view.item_rects()) == 3
 
 
 def test_main_window_reports_analysis_failure(qtbot: QtBot, tmp_path: Path) -> None:

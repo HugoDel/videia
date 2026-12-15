@@ -21,6 +21,7 @@ from videia.core.media import find_videos, probe_video
 from videia.core.project import Clip, Project, TimelineItem, load_project, save_project
 from videia.core.proxy import ProxyCache
 from videia.core.scenes import detect_scenes
+from videia.core.timeline import delete_item, split_at
 
 pytestmark = requires_ffmpeg
 
@@ -59,11 +60,14 @@ def test_import_proxy_scenes_save_reload_export(tmp_path: Path) -> None:
     project = Project(
         "voyage", [clip], [TimelineItem(0, s.start, min(s.end, info.duration)) for s in scenes]
     )
+    # 4. bis (US4) : édition manuelle (coupe puis suppression) avant sauvegarde
+    project.timeline = delete_item(split_at(project.timeline, 1.0), 0)
+    assert len(project.timeline) == 3
     save_project(project, tmp_path / "projet" / "voyage.videia.json")
     moved = tmp_path / "projet-deplace"
     (tmp_path / "projet").rename(moved)
     loaded = load_project(moved / "voyage.videia.json")
-    assert len(loaded.timeline) == 3
+    assert loaded.timeline == project.timeline
     assert loaded.clips[0].path.is_file() and loaded.clips[0].proxy_path.is_file()  # type: ignore[union-attr]
 
     # 5. export depuis l'ORIGINAL, profil AV1 par défaut
@@ -78,4 +82,6 @@ def test_import_proxy_scenes_save_reload_export(tmp_path: Path) -> None:
     subprocess.run(cmd, check=True, capture_output=True)
     result = probe_video(out)
     assert (result.codec, result.height, result.has_audio) == ("av1", 720, True)
-    assert result.duration == pytest.approx(info.duration, abs=0.3)
+    assert result.duration == pytest.approx(
+        info.duration, abs=0.3
+    )  # (US5 : export de la timeline à venir)

@@ -82,6 +82,15 @@ class TimelineView(QWidget):
         scale = self._scale()
         return (x - MARGIN) / scale if scale > 0 else 0.0
 
+    def index_at_seconds(self, seconds: float) -> int:
+        """Plan qui contient l'instant `seconds` de la timeline, -1 si aucun."""
+        for i, (item, start) in enumerate(
+            zip(self._project.timeline, offsets(self._project.timeline), strict=True)
+        ):
+            if start <= seconds < start + item_duration(item):
+                return i
+        return -1
+
     def index_at(self, x: float) -> int:
         for i, rect in enumerate(self.item_rects()):
             if rect.left() <= x <= rect.right() + 1:

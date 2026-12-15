@@ -23,7 +23,7 @@ from videia.core.project import Project
 from videia.core.proxy import ProxyCache
 from videia.core.timeline import total_duration
 from videia.ui.import_panel import ImportPanel
-from videia.ui.timeline_view import TimelineView
+from videia.ui.timeline_panel import TimelinePanel
 from videia.ui.worker import Worker
 
 DEFAULT_PROXY_DIR = Path.home() / ".videia" / "proxies"
@@ -44,8 +44,10 @@ class MainWindow(QMainWindow):
         self.import_panel = ImportPanel(probe) if probe else ImportPanel()
         self.analyze_button = QPushButton("Analyser et créer la timeline")
         self.proxy_checkbox = QCheckBox("Créer des proxies 720p (plus lent à l'import)")
-        self.timeline = TimelineView()
         self.status = QLabel("Importez des vidéos puis lancez l'analyse.")
+        self.timeline = TimelinePanel()
+        self.timeline.timeline_changed.connect(self._show_summary)
+        self.timeline.error.connect(self.status.setText)
 
         self.analyze_button.clicked.connect(self.start_analysis)
         self.import_panel.videos_changed.connect(self._update_buttons)
@@ -90,9 +92,11 @@ class MainWindow(QMainWindow):
     def _on_analyzed(self, project: Project) -> None:
         self.project = project
         self.timeline.set_project(project)
-        self.status.setText(
-            f"{len(project.timeline)} plan(s), {total_duration(project.timeline):.1f} s"
-        )
+        self._show_summary()
+
+    def _show_summary(self) -> None:
+        tl = self.project.timeline
+        self.status.setText(f"{len(tl)} plan(s), {total_duration(tl):.1f} s")
 
     def _on_analysis_failed(self, message: str) -> None:
         self.status.setText(f"Échec de l'analyse : {message}")
