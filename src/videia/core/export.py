@@ -15,7 +15,7 @@ from pathlib import Path
 # Ordre de préférence par codec (le premier disponible est retenu).
 ENCODER_PREFERENCE: dict[str, tuple[str, ...]] = {
     "av1": ("libsvtav1", "av1_qsv", "av1_nvenc", "av1_amf", "libaom-av1"),
-    "h264": ("libopenh264", "h264_qsv", "h264_nvenc", "h264_amf"),
+    "h264": ("h264_qsv", "h264_nvenc", "h264_amf", "libopenh264"),
 }
 
 # Profil proposé par défaut : AV1 (libre, meilleur rapport qualité/poids).
