@@ -110,3 +110,32 @@ def test_generate_runs_ffmpeg_and_publishes_atomically(tmp_path: Path) -> None:
     assert Path(seen[0][-1]) != link.proxy  # écrit dans un fichier temporaire
     assert link.proxy.read_bytes() == b"proxy"
     assert link.original == src
+
+
+def test_failed_ffmpeg_publishes_nothing_and_cleans_temp(tmp_path: Path) -> None:
+    from videia.core.proxy import ProxyError
+
+    src = tmp_path / "a.mp4"
+    src.write_bytes(b"aaa")
+    cache = ProxyCache(tmp_path / "cache")
+
+    def failing_run(cmd: list[str]) -> None:
+        Path(cmd[-1]).write_bytes(b"partiel")
+        raise ProxyError("boom")
+
+    with pytest.raises(ProxyError):
+        cache.generate(_info(src), run=failing_run)
+    assert cache.existing(src) is None
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_generate_refuses_when_disk_too_small(tmp_path: Path, monkeypatch) -> None:
+    import videia.core.proxy as proxy_mod
+
+    src = tmp_path / "a.mp4"
+    src.write_bytes(b"aaa")
+    monkeypatch.setattr(proxy_mod, "_DISK_MARGIN", 10**18)
+    calls: list[list[str]] = []
+    with pytest.raises(InsufficientDiskSpaceError):
+        ProxyCache(tmp_path / "cache").generate(_info(src), run=calls.append)
+    assert calls == []
