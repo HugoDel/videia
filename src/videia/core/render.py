@@ -10,6 +10,7 @@ from pathlib import Path
 
 from videia.core.export import (
     PROFILES,
+    ExportError,
     ExportProfile,
     NoEncoderError,
     encoder_works,
@@ -22,10 +23,6 @@ from videia.core.timeline import item_duration
 
 AUDIO_RATE = 48_000
 DEFAULT_FPS = 25.0
-
-
-class ExportError(Exception):
-    """Export impossible (timeline vide, ffmpeg en échec, encodeur absent)."""
 
 
 def _even(value: float) -> int:

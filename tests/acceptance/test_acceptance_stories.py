@@ -330,7 +330,8 @@ def test_US5_partial_cut_exports_only_the_selected_range(tmp_path: Path) -> None
 
 
 def test_US5_empty_timeline_or_ffmpeg_failure_raises_and_leaves_no_file(tmp_path: Path) -> None:
-    from videia.core.render import ExportError, render_project
+    from videia.core.export import ExportError
+    from videia.core.render import render_project
 
     _av1_or_skip()
     clip = Clip(tmp_path / "absent.mp4", "h264", 320, 240, 25.0, 2.0, True)

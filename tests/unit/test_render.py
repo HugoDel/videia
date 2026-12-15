@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from videia.core.export import PROFILES
+from videia.core.export import PROFILES, ExportError
 from videia.core.project import Clip, Project, TimelineItem
-from videia.core.render import ExportError, build_render_command
+from videia.core.render import build_render_command
 
 
 def _clip(name: str, w: int, h: int, audio: bool = True, proxy: str | None = None) -> Clip:

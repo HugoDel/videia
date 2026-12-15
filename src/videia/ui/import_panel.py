@@ -28,7 +28,7 @@ from videia.core.media import (
     probe_video,
 )
 
-HEADERS = ["Fichier", "Codec", "Résolution", "FPS", "Durée", "Audio"]
+HEADERS = ["Fichier", "Codec", "Résolution", "FPS", "Durée", "Audio", "Proxy"]
 
 
 def format_duration(seconds: float) -> str:
@@ -98,6 +98,25 @@ class ImportPanel(QWidget):
         if added:
             self.videos_changed.emit()
 
+    def set_videos(self, videos: Iterable[VideoInfo]) -> None:
+        """Remplace la liste (ouverture d'un projet) sans re-sonder les fichiers."""
+        self._videos = []
+        self.table.setRowCount(0)
+        for info in videos:
+            self._append(info)
+        self.status.setText(f"{len(self._videos)} vidéo(s)")
+
+    def selected_video(self) -> VideoInfo | None:
+        row = self.table.currentRow()
+        return self._videos[row] if 0 <= row < len(self._videos) else None
+
+    def set_proxy(self, path: Path, present: bool) -> None:
+        for row, info in enumerate(self._videos):
+            if info.path == path:
+                self.table.setItem(
+                    row, len(HEADERS) - 1, QTableWidgetItem("oui" if present else "non")
+                )
+
     def _append(self, info: VideoInfo) -> None:
         self._videos.append(info)
         row = self.table.rowCount()
@@ -109,6 +128,7 @@ class ImportPanel(QWidget):
             f"{info.fps:.1f}",
             format_duration(info.duration),
             "oui" if info.has_audio else "non",
+            "non",
         ]
         for col, text in enumerate(cells):
             self.table.setItem(row, col, QTableWidgetItem(text))
