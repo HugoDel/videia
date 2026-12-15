@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
 )
 
+from videia.core.analysis import detect_all, timeline_from_scenes
 from videia.core.export import export_file, get_profile
 from videia.core.media import VideoInfo, probe_video
 from videia.core.project import (
@@ -33,6 +34,7 @@ from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
 from videia.ui.proxy_dialog import ProxyOfferDialog
 from videia.ui.scenes_panel import ScenesPanel
+from videia.ui.timeline_view import TimelineView
 from videia.ui.workers import ProgressCallback, Worker
 
 PROJECT_FILTER = "Projet videia (*.json)"
@@ -77,6 +79,11 @@ class MainWindow(QMainWindow):
         dock.setWidget(self.scenes_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
+        self.timeline_view = TimelineView()
+        timeline_dock = QDockWidget("Timeline", self)
+        timeline_dock.setWidget(self.timeline_view)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, timeline_dock)
+
         self.progress = QProgressBar()
         self.progress.setMaximumWidth(220)
         self.progress.hide()
@@ -104,6 +111,7 @@ class MainWindow(QMainWindow):
         edit_menu = self.menuBar().addMenu("&Montage")
         edit_menu.addAction(self._action("Détecter les &scènes", self.detect_scenes))
         edit_menu.addAction(self._action("Créer les &proxies…", self._on_videos_changed))
+        edit_menu.addAction(self._action("Créer la &timeline automatique", self.build_timeline))
 
     # --- erreurs / tâches --------------------------------------------------------
 
@@ -191,6 +199,31 @@ class MainWindow(QMainWindow):
 
         self._start("scenes", lambda _p: self._detect(source), done, "Détection des scènes…")
 
+    # --- US3 : timeline automatique ----------------------------------------------
+
+    def build_timeline(self) -> None:
+        videos = self.import_panel.videos
+        if not videos:
+            self._show_error("Importez d'abord des vidéos.")
+            return
+        proxies, known = dict(self.proxies), dict(self.scenes)
+
+        def run(progress: ProgressCallback) -> dict[Path, list[Scene]]:
+            return detect_all(videos, proxies, known, self._detect, progress)
+
+        def done(result: object) -> None:
+            self.scenes = dict(result)  # type: ignore[call-overload]
+            self.scenes_panel.show_scenes({p.name: s for p, s in self.scenes.items()})
+            project = self._project("timeline")
+            self._timeline = timeline_from_scenes(project, self.scenes)
+            self.refresh_timeline()
+            self.statusBar().showMessage(f"Timeline créée : {len(self._timeline)} plan(s)")
+
+        self._start("timeline", run, done, "Analyse des scènes…")
+
+    def refresh_timeline(self) -> None:
+        self.timeline_view.set_project(self._project("timeline"))
+
     # --- US10 : projet -----------------------------------------------------------
 
     def _project(self, name: str) -> Project:
@@ -220,6 +253,7 @@ class MainWindow(QMainWindow):
         self.scenes = {}
         self.scenes_panel.show_scenes({})
         self._timeline = project.timeline
+        self.refresh_timeline()
         for original, proxy in proxies.items():
             self._set_proxy(original, proxy)
         self.project_file = file

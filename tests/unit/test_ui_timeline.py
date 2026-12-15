@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from pytestqt.qtbot import QtBot
+
+from videia.core.project import Clip, Project, TimelineItem
+from videia.ui.timeline_view import TimelineView
+
+
+def _project() -> Project:
+    clip = Clip(Path("a.mp4"), "h264", 1920, 1080, 25.0, 10.0, True)
+    tl = [TimelineItem(0, 0.0, 2.0), TimelineItem(0, 2.0, 6.0), TimelineItem(0, 6.0, 10.0)]
+    return Project("p", [clip], tl)
+
+
+def _view(qtbot: QtBot) -> TimelineView:
+    view = TimelineView()
+    qtbot.addWidget(view)
+    view.resize(606, 80)  # 600 px utiles pour 10 s -> 60 px/s
+    view.set_project(_project())
+    return view
+
+
+def test_blocks_are_proportional_and_contiguous(qtbot: QtBot) -> None:
+    view = _view(qtbot)
+    rects = view.item_rects()
+    per_second = (view.width() - 12) / 10.0
+    assert [r.width() for r in rects] == [round(s * per_second) - 1 for s in (2, 4, 4)]
+    assert rects[1].left() == rects[0].right() + 2  # 1 px d'écart visuel
+    assert rects[2].right() + 1 <= view.width() - 6 + 1
+
+
+def test_click_selects_item_and_moves_playhead(qtbot: QtBot) -> None:
+    view = _view(qtbot)
+    with qtbot.waitSignal(view.selection_changed) as sig:
+        qtbot.mouseClick(
+            view, Qt.MouseButton.LeftButton, pos=QPoint(6 + round(3 * (view.width() - 12) / 10), 20)
+        )  # t = 3 s
+    assert sig.args == [1]
+    assert view.selected == 1
+    assert view.playhead == pytest.approx(3.0, abs=0.05)
+
+
+def test_click_outside_items_clears_selection(qtbot: QtBot) -> None:
+    view = _view(qtbot)
+    view.select(0)
+    qtbot.mouseClick(view, Qt.MouseButton.LeftButton, pos=QPoint(2, 20))
+    assert view.selected == -1
+
+
+def test_empty_timeline_does_not_crash(qtbot: QtBot) -> None:
+    view = TimelineView()
+    qtbot.addWidget(view)
+    view.resize(300, 80)
+    view.grab()
+    qtbot.mouseClick(view, Qt.MouseButton.LeftButton, pos=QPoint(50, 20))
+    assert view.selected == -1
+
+
+def test_view_renders_without_error(qtbot: QtBot) -> None:
+    assert not _view(qtbot).grab().isNull()

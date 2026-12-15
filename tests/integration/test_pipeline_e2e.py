@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.media_factory import make_three_scene_video, requires_ffmpeg
+from videia.core.analysis import analyze_videos
 from videia.core.export import (
     DEFAULT_PROFILE,
     PROFILES,
@@ -44,6 +45,11 @@ def test_import_proxy_scenes_save_reload_export(tmp_path: Path) -> None:
     scenes = detect_scenes(link.proxy)
     assert len(scenes) == 3
     assert scenes[-1].end == pytest.approx(info.duration, abs=0.1)
+    # 3. bis (US3) : même résultat par la chaîne d'analyse complète (proxy + scènes + timeline)
+    analyzed = analyze_videos(
+        "voyage", [info], proxy_cache=ProxyCache(tmp_path / "projet" / "proxies")
+    )
+    assert len(analyzed.timeline) == 3
 
     # 4. projet : un plan par scène, sauvegarde puis rechargement après déplacement du dossier
     clip = Clip(
