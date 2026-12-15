@@ -107,8 +107,10 @@ def test_pick_encoder_none_usable_raises():
         pick_encoder("h264", {"h264_qsv"}, works=lambda n: False)
 
 
-def test_h264_prefers_free_openh264_over_hardware():
-    assert pick_encoder("h264", {"h264_qsv", "libopenh264"}) == "libopenh264"
+def test_h264_prefers_working_hardware_then_falls_back_to_openh264():
+    avail = {"h264_qsv", "libopenh264"}
+    assert pick_encoder("h264", avail, works=lambda n: True) == "h264_qsv"
+    assert pick_encoder("h264", avail, works=lambda n: n == "libopenh264") == "libopenh264"
 
 
 def test_default_profile_is_av1():
