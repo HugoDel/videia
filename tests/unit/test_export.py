@@ -105,3 +105,13 @@ def test_pick_encoder_skips_listed_but_unusable_encoder():
 def test_pick_encoder_none_usable_raises():
     with pytest.raises(NoEncoderError):
         pick_encoder("h264", {"h264_qsv"}, works=lambda n: False)
+
+
+def test_h264_prefers_free_openh264_over_hardware():
+    assert pick_encoder("h264", {"h264_qsv", "libopenh264"}) == "libopenh264"
+
+
+def test_default_profile_is_av1():
+    from videia.core.export import DEFAULT_PROFILE
+
+    assert PROFILES[DEFAULT_PROFILE].codec == "av1"
