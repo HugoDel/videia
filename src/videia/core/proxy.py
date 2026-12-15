@@ -119,3 +119,45 @@ class ProxyCache:
         finally:
             tmp.unlink(missing_ok=True)
         return ProxyLink(info.path, proxy)
+
+
+def format_bytes(n: int) -> str:
+    """Taille lisible (unités binaires, libellés français)."""
+    if n < 1024:
+        return f"{n} o"
+    value = float(n)
+    for unit in ("Ko", "Mo", "Go", "To"):
+        value /= 1024
+        if value < 1024 or unit == "To":
+            return f"{value:.1f} {unit}"
+    raise AssertionError("inatteignable")  # pragma: no cover
+
+
+@dataclass(frozen=True)
+class ProxyPlan:
+    """Ce qu'il reste à convertir à l'import, et la place que cela demande."""
+
+    todo: list[VideoInfo]
+    existing: dict[Path, Path]  # original -> proxy déjà présent (non régénéré)
+    needed_bytes: int
+    free_bytes: int
+
+    @property
+    def enough_space(self) -> bool:
+        return self.free_bytes >= self.needed_bytes * _DISK_MARGIN
+
+
+def plan_proxies(cache: ProxyCache, videos: list[VideoInfo]) -> ProxyPlan:
+    todo: list[VideoInfo] = []
+    existing: dict[Path, Path] = {}
+    for info in videos:
+        link = cache.existing(info.path)
+        if link is not None:
+            existing[info.path] = link.proxy
+        else:
+            todo.append(info)
+    probe = cache.directory
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    needed = sum(estimate_proxy_bytes(v.duration, v.fps) for v in todo)
+    return ProxyPlan(todo, existing, needed, shutil.disk_usage(probe).free)

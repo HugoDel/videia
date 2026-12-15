@@ -1,103 +1,316 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fenêtre principale : import, analyse, timeline."""
+"""Fenêtre principale : import, proxies (US14), scènes (US2), projet (US10), export (US13)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QStandardPaths, Qt, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QHBoxLayout,
-    QLabel,
+    QDockWidget,
+    QFileDialog,
     QMainWindow,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
+    QMessageBox,
+    QProgressBar,
 )
 
-from videia.core.analysis import analyze_videos
-from videia.core.media import VideoInfo
-from videia.core.project import Project
-from videia.core.proxy import ProxyCache
-from videia.core.timeline import total_duration
+from videia.core.analysis import detect_all, timeline_from_scenes
+from videia.core.export import export_file, get_profile
+from videia.core.media import VideoInfo, probe_video
+from videia.core.project import (
+    Project,
+    ProjectError,
+    TimelineItem,
+    load_project,
+    project_from_videos,
+    save_project,
+    videos_from_project,
+)
+from videia.core.proxy import ProxyCache, ProxyLink, ProxyPlan, plan_proxies
+from videia.core.scenes import Scene, detect_scenes
+from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
+from videia.ui.proxy_dialog import ProxyOfferDialog
+from videia.ui.scenes_panel import ScenesPanel
 from videia.ui.timeline_view import TimelineView
-from videia.ui.worker import Worker
+from videia.ui.workers import ProgressCallback, Worker
 
-DEFAULT_PROXY_DIR = Path.home() / ".videia" / "proxies"
+PROJECT_FILTER = "Projet videia (*.json)"
+
+
+def default_cache_dir() -> Path:
+    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+    return Path(base or Path.home() / ".cache" / "videia") / "proxies"
 
 
 class MainWindow(QMainWindow):
+    # (type de tâche, message d'erreur — vide si succès)
+    task_done = Signal(str, str)
+
     def __init__(
         self,
-        analyze: Callable[[list[VideoInfo], bool], Project] | None = None,
-        probe: Callable[[Path], VideoInfo] | None = None,
+        *,
+        cache_dir: Path | None = None,
+        probe: Callable[[Path], VideoInfo] = probe_video,
+        make_proxy: Callable[[VideoInfo], ProxyLink] | None = None,
+        detect: Callable[[Path], list[Scene]] = detect_scenes,
+        export: Callable[[str, Path, Path], str] | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("videia")
-        self._analyze = analyze or self._default_analyze
-        self.project = Project(name="Sans titre")
-        self._worker: Worker | None = None
+        self.cache = ProxyCache(cache_dir or default_cache_dir())
+        self._make_proxy = make_proxy or self.cache.generate
+        self._detect = detect
+        self._export = export or self._export_real
+        self.proxies: dict[Path, Path] = {}
+        self.scenes: dict[Path, list[Scene]] = {}
+        self.project_file: Path | None = None
+        self._timeline: list[TimelineItem] = []  # plans de timeline conservés tels quels (US3-5)
+        self._workers: list[Worker] = []
 
-        self.import_panel = ImportPanel(probe) if probe else ImportPanel()
-        self.analyze_button = QPushButton("Analyser et créer la timeline")
-        self.proxy_checkbox = QCheckBox("Créer des proxies 720p (plus lent à l'import)")
-        self.timeline = TimelineView()
-        self.status = QLabel("Importez des vidéos puis lancez l'analyse.")
+        self.import_panel = ImportPanel(probe=probe)
+        self.setCentralWidget(self.import_panel)
+        self.import_panel.videos_changed.connect(self._on_videos_changed)
 
-        self.analyze_button.clicked.connect(self.start_analysis)
-        self.import_panel.videos_changed.connect(self._update_buttons)
+        self.scenes_panel = ScenesPanel()
+        dock = QDockWidget("Scènes", self)
+        dock.setWidget(self.scenes_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
-        row = QHBoxLayout()
-        row.addWidget(self.analyze_button)
-        row.addWidget(self.proxy_checkbox)
-        row.addStretch()
-        central = QWidget()
-        layout = QVBoxLayout(central)
-        layout.addWidget(self.import_panel, 1)
-        layout.addLayout(row)
-        layout.addWidget(self.timeline)
-        layout.addWidget(self.status)
-        self.setCentralWidget(central)
-        self._update_buttons()
+        self.timeline_view = TimelineView()
+        timeline_dock = QDockWidget("Timeline", self)
+        timeline_dock.setWidget(self.timeline_view)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, timeline_dock)
+
+        self.progress = QProgressBar()
+        self.progress.setMaximumWidth(220)
+        self.progress.hide()
+        self.statusBar().addPermanentWidget(self.progress)
+        self._build_menus()
+
+    # --- menus -------------------------------------------------------------------
+
+    def _action(self, text: str, slot: Callable[[], None], shortcut: str = "") -> QAction:
+        action = QAction(text, self)
+        if shortcut:
+            action.setShortcut(shortcut)
+        action.triggered.connect(lambda _checked=False: slot())
+        return action
+
+    def _build_menus(self) -> None:
+        file_menu = self.menuBar().addMenu("&Fichier")
+        file_menu.addAction(self._action("&Ouvrir un projet…", self._choose_open, "Ctrl+O"))
+        file_menu.addAction(self._action("&Enregistrer", self._save, "Ctrl+S"))
+        file_menu.addAction(
+            self._action("Enregistrer &sous…", self._choose_save_as, "Ctrl+Shift+S")
+        )
+        file_menu.addSeparator()
+        file_menu.addAction(self._action("&Exporter…", self._choose_export, "Ctrl+E"))
+        edit_menu = self.menuBar().addMenu("&Montage")
+        edit_menu.addAction(self._action("Détecter les &scènes", self.detect_scenes))
+        edit_menu.addAction(self._action("Créer les &proxies…", self._on_videos_changed))
+        edit_menu.addAction(self._action("Créer la &timeline automatique", self.build_timeline))
+
+    # --- erreurs / tâches --------------------------------------------------------
+
+    def _show_error(self, message: str) -> None:
+        QMessageBox.warning(self, "videia", message)
+
+    def _start(
+        self,
+        kind: str,
+        fn: Callable[[ProgressCallback], object],
+        on_done: Callable[[object], None],
+        busy: str,
+    ) -> None:
+        worker = Worker(fn)
+        self._workers.append(worker)
+        self.statusBar().showMessage(busy)
+        worker.progress.connect(self._on_progress)
+
+        def finish(error: str) -> None:
+            self.progress.hide()
+            self._workers.remove(worker)
+            if error:
+                self.statusBar().showMessage(f"Échec : {error}")
+                self._show_error(error)
+            self.task_done.emit(kind, error)
+            worker.deleteLater()
+
+        def done(result: object) -> None:
+            on_done(result)
+            finish("")
+
+        worker.done.connect(done)
+        worker.failed.connect(finish)
+        worker.start()
+
+    def _on_progress(self, current: int, total: int) -> None:
+        self.progress.setRange(0, total)
+        self.progress.setValue(current)
+        self.progress.show()
+
+    # --- US14 : proxies ----------------------------------------------------------
+
+    def _ask_proxy(self, plan: ProxyPlan) -> bool:
+        return ProxyOfferDialog(plan, self).exec() == ProxyOfferDialog.DialogCode.Accepted
+
+    def _on_videos_changed(self) -> None:
+        plan = plan_proxies(self.cache, self.import_panel.videos)
+        for original, proxy in plan.existing.items():
+            self._set_proxy(original, proxy)
+        if not plan.todo or not self._ask_proxy(plan):
+            return
+
+        def run(progress: ProgressCallback) -> list[ProxyLink]:
+            links = []
+            for i, info in enumerate(plan.todo):
+                progress(i, len(plan.todo))
+                links.append(self._make_proxy(info))
+            progress(len(plan.todo), len(plan.todo))
+            return links
+
+        def done(result: object) -> None:
+            for link in result:  # type: ignore[attr-defined]
+                self._set_proxy(link.original, link.proxy)
+            self.statusBar().showMessage(f"{len(plan.todo)} proxy(s) créé(s)")
+
+        self._start("proxy", run, done, "Création des proxies…")
+
+    def _set_proxy(self, original: Path, proxy: Path) -> None:
+        self.proxies[original] = proxy
+        self.import_panel.set_proxy(original, True)
+
+    # --- US2 : scènes ------------------------------------------------------------
+
+    def detect_scenes(self) -> None:
+        info = self.import_panel.selected_video()
+        if info is None:
+            self._show_error("Sélectionnez d'abord une vidéo dans la liste.")
+            return
+        source = self.proxies.get(info.path, info.path)
+
+        def done(result: object) -> None:
+            self.scenes[info.path] = result  # type: ignore[assignment]
+            self.scenes_panel.show_scenes({p.name: s for p, s in self.scenes.items()})
+            self.statusBar().showMessage(f"{len(self.scenes[info.path])} scène(s) détectée(s)")
+
+        self._start("scenes", lambda _p: self._detect(source), done, "Détection des scènes…")
+
+    # --- US3 : timeline automatique ----------------------------------------------
+
+    def build_timeline(self) -> None:
+        videos = self.import_panel.videos
+        if not videos:
+            self._show_error("Importez d'abord des vidéos.")
+            return
+        proxies, known = dict(self.proxies), dict(self.scenes)
+
+        def run(progress: ProgressCallback) -> dict[Path, list[Scene]]:
+            return detect_all(videos, proxies, known, self._detect, progress)
+
+        def done(result: object) -> None:
+            self.scenes = dict(result)  # type: ignore[call-overload]
+            self.scenes_panel.show_scenes({p.name: s for p, s in self.scenes.items()})
+            project = self._project("timeline")
+            self._timeline = timeline_from_scenes(project, self.scenes)
+            self.refresh_timeline()
+            self.statusBar().showMessage(f"Timeline créée : {len(self._timeline)} plan(s)")
+
+        self._start("timeline", run, done, "Analyse des scènes…")
+
+    def refresh_timeline(self) -> None:
+        self.timeline_view.set_project(self._project("timeline"))
+
+    # --- US10 : projet -----------------------------------------------------------
+
+    def _project(self, name: str) -> Project:
+        project = project_from_videos(name, self.import_panel.videos, self.proxies)
+        project.timeline = self._timeline
+        return project
+
+    def save_project_to(self, file: Path) -> None:
+        try:
+            save_project(self._project(file.stem), file)
+        except OSError as exc:
+            self._show_error(f"Enregistrement impossible : {exc}")
+            return
+        self.project_file = file
+        self.setWindowTitle(f"videia — {file.stem}")
+        self.statusBar().showMessage(f"Projet enregistré : {file}")
+
+    def open_project_from(self, file: Path) -> None:
+        try:
+            project = load_project(file)
+        except ProjectError as exc:
+            self._show_error(str(exc))
+            return
+        videos, proxies = videos_from_project(project)
+        self.import_panel.set_videos(videos)
+        self.proxies = {}
+        self.scenes = {}
+        self.scenes_panel.show_scenes({})
+        self._timeline = project.timeline
+        self.refresh_timeline()
+        for original, proxy in proxies.items():
+            self._set_proxy(original, proxy)
+        self.project_file = file
+        self.setWindowTitle(f"videia — {project.name}")
+        missing = [p for v in videos for p in (v.path, proxies.get(v.path)) if p and not p.exists()]
+        msg = f"Projet ouvert : {project.name}"
+        if missing:
+            msg += f" — {len(missing)} fichier(s) introuvable(s)"
+        self.statusBar().showMessage(msg)
+
+    def _choose_open(self) -> None:
+        name, _ = QFileDialog.getOpenFileName(self, "Ouvrir un projet", "", PROJECT_FILTER)
+        if name:
+            self.open_project_from(Path(name))
+
+    def _choose_save_as(self) -> None:
+        name, _ = QFileDialog.getSaveFileName(self, "Enregistrer le projet", "", PROJECT_FILTER)
+        if name:
+            file = Path(name)
+            self.save_project_to(file if file.suffix else file.with_suffix(".json"))
+
+    def _save(self) -> None:
+        if self.project_file is None:
+            self._choose_save_as()
+        else:
+            self.save_project_to(self.project_file)
+
+    # --- US13 : export -----------------------------------------------------------
 
     @staticmethod
-    def _default_analyze(videos: list[VideoInfo], with_proxy: bool) -> Project:
-        cache = ProxyCache(DEFAULT_PROXY_DIR) if with_proxy else None
-        return analyze_videos("Sans titre", videos, proxy_cache=cache)
+    def _export_real(profile_key: str, source: Path, output: Path) -> str:
+        return export_file(get_profile(profile_key), source, output)
 
-    def _busy(self) -> bool:
-        return self._worker is not None and self._worker.isRunning()
-
-    def _update_buttons(self) -> None:
-        self.analyze_button.setEnabled(bool(self.import_panel.videos) and not self._busy())
-
-    def start_analysis(self) -> None:
-        videos = self.import_panel.videos
-        if not videos or self._busy():
+    def export_selected(self, profile_key: str, output: Path) -> None:
+        info = self.import_panel.selected_video()
+        if info is None:
+            self._show_error("Sélectionnez d'abord une vidéo dans la liste.")
             return
-        with_proxy = self.proxy_checkbox.isChecked()
-        self.status.setText("Analyse en cours…")
-        self._worker = Worker(lambda: self._analyze(videos, with_proxy))
-        self._worker.succeeded.connect(self._on_analyzed)
-        self._worker.failed.connect(self._on_analysis_failed)
-        self._worker.finished.connect(self._update_buttons)
-        self._update_buttons()
-        self._worker.start()
+        source = info.path  # toujours l'original, jamais le proxy
 
-    def _on_analyzed(self, project: Project) -> None:
-        self.project = project
-        self.timeline.set_project(project)
-        self.status.setText(
-            f"{len(project.timeline)} plan(s), {total_duration(project.timeline):.1f} s"
+        def done(result: object) -> None:
+            self.statusBar().showMessage(f"Export terminé ({result}) : {output}")
+
+        self._start(
+            "export", lambda _p: self._export(profile_key, source, output), done, "Export en cours…"
         )
 
-    def _on_analysis_failed(self, message: str) -> None:
-        self.status.setText(f"Échec de l'analyse : {message}")
-
-    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        if self._worker is not None:
-            self._worker.wait()
-        super().closeEvent(event)
+    def _choose_export(self) -> None:
+        info = self.import_panel.selected_video()
+        if info is None:
+            self._show_error("Sélectionnez d'abord une vidéo dans la liste.")
+            return
+        dialog = ExportDialog(info.path.name, self)
+        if dialog.exec() != ExportDialog.DialogCode.Accepted:
+            return
+        key = dialog.selected_profile()
+        name, _ = QFileDialog.getSaveFileName(self, "Exporter vers", "", "Vidéo MP4 (*.mp4)")
+        if name:
+            file = Path(name)
+            self.export_selected(key, file if file.suffix else file.with_suffix(".mp4"))

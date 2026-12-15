@@ -5,9 +5,7 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from pytestqt.qtbot import QtBot
 
-from videia.core.media import VideoInfo
 from videia.core.project import Clip, Project, TimelineItem
-from videia.ui.main_window import MainWindow
 from videia.ui.timeline_view import TimelineView
 
 
@@ -63,41 +61,3 @@ def test_empty_timeline_does_not_crash(qtbot: QtBot) -> None:
 
 def test_view_renders_without_error(qtbot: QtBot) -> None:
     assert not _view(qtbot).grab().isNull()
-
-
-def _info(name: str) -> VideoInfo:
-    return VideoInfo(Path(name), "h264", 1920, 1080, 25.0, 10.0, True)
-
-
-def test_main_window_analysis_fills_timeline(qtbot: QtBot, tmp_path: Path) -> None:
-    calls: list[tuple[int, bool]] = []
-
-    def fake_analyze(videos: list[VideoInfo], with_proxy: bool) -> Project:
-        calls.append((len(videos), with_proxy))
-        return _project()
-
-    (tmp_path / "a.mp4").touch()
-    win = MainWindow(analyze=fake_analyze, probe=lambda p: _info(p.name))
-    qtbot.addWidget(win)
-    assert not win.analyze_button.isEnabled()
-    win.import_panel.add_sources([tmp_path])
-    assert win.analyze_button.isEnabled()
-    win.start_analysis()
-    qtbot.waitUntil(lambda: len(win.project.timeline) == 3, timeout=5000)
-    assert calls == [(1, False)]
-    assert "3 plan(s)" in win.status.text()
-    assert len(win.timeline.item_rects()) == 3
-
-
-def test_main_window_reports_analysis_failure(qtbot: QtBot, tmp_path: Path) -> None:
-    def failing(videos: list[VideoInfo], with_proxy: bool) -> Project:
-        raise RuntimeError("ffmpeg a échoué")
-
-    (tmp_path / "a.mp4").touch()
-    win = MainWindow(analyze=failing, probe=lambda p: _info(p.name))
-    qtbot.addWidget(win)
-    win.import_panel.add_sources([tmp_path])
-    win.start_analysis()
-    qtbot.waitUntil(lambda: "Échec" in win.status.text(), timeout=5000)
-    qtbot.waitUntil(win.analyze_button.isEnabled, timeout=5000)
-    assert win.project.timeline == []
