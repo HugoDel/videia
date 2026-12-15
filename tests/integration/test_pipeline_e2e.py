@@ -79,3 +79,26 @@ def test_import_proxy_scenes_save_reload_export(tmp_path: Path) -> None:
     result = probe_video(out)
     assert (result.codec, result.height, result.has_audio) == ("av1", 720, True)
     assert result.duration == pytest.approx(total_duration(loaded.timeline), abs=0.3)
+
+
+def test_e2e_with_transition_changes_duration_and_survives_reload(tmp_path: Path) -> None:
+    """US6 dans le parcours complet : scènes -> transition -> projet -> rechargement -> export."""
+    from videia.core.transitions import Transition, output_duration
+
+    video = make_three_scene_video(tmp_path / "v.mp4", size="640x360", seconds=2)
+    info = probe_video(video)
+    project = analyze_videos("v", [info])
+    assert len(project.timeline) == 3
+    project.transition = Transition("fade", 0.5)
+    save_project(project, tmp_path / "v.videia.json")
+    loaded = load_project(tmp_path / "v.videia.json")
+    assert loaded.transition == project.transition
+    try:
+        pick_encoder(PROFILES[DEFAULT_PROFILE].codec, list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        pytest.skip("aucun encodeur AV1 utilisable")
+    out = render_project(loaded, DEFAULT_PROFILE, tmp_path / "export.mp4")
+    result = probe_video(out)
+    expected = output_duration(loaded.timeline, loaded.transition)
+    assert expected == pytest.approx(total_duration(loaded.timeline) - 1.0, abs=0.1)
+    assert result.duration == pytest.approx(expected, abs=0.3) and result.has_audio

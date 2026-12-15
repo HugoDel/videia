@@ -132,3 +132,48 @@ def test_export_failure_is_reported(qtbot: QtBot, tmp_path: Path) -> None:
     with qtbot.waitSignal(w.task_done, timeout=5000) as sig:
         w.export_timeline("whatsapp", tmp_path / "o.mp4")
     assert sig.args == ["export", "disque plein"]
+
+
+def test_transition_is_set_saved_reloaded_and_passed_to_export(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    from videia.core.project import Project
+    from videia.core.transitions import Transition
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    w.set_transition(Transition("fade", 0.8))
+    assert "Fondu enchaîné" in w.statusBar().currentMessage()
+    w.save_project_to(tmp_path / "p.json")
+
+    w2 = _window(qtbot, tmp_path, [])
+    w2.open_project_from(tmp_path / "p.json")
+    assert w2.transition == Transition("fade", 0.8)
+
+    seen: list[Project] = []
+
+    def fake_render(project: Project, key: str, out: Path) -> Path:
+        seen.append(project)
+        return out
+
+    w2._render = fake_render  # type: ignore[method-assign]
+    with qtbot.waitSignal(w2.task_done, timeout=5000):
+        w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
+    assert seen[0].transition == Transition("fade", 0.8)
+
+
+def test_transition_dialog_returns_choice_and_disables_duration_for_none(qtbot: QtBot) -> None:
+    from videia.core.transitions import Transition
+    from videia.ui.transition_dialog import TransitionDialog
+
+    d = TransitionDialog(Transition("none"))
+    qtbot.addWidget(d)
+    assert not d.duration.isEnabled()
+    d.kinds.setCurrentIndex(d.kinds.findData("wipe"))
+    d.duration.setValue(1.5)
+    assert d.duration.isEnabled()
+    assert d.selected() == Transition("wipe", 1.5)

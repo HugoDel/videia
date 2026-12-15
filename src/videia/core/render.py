@@ -20,6 +20,7 @@ from videia.core.export import (
 )
 from videia.core.project import Project
 from videia.core.timeline import item_duration
+from videia.core.transitions import overlaps
 
 AUDIO_RATE = 48_000
 DEFAULT_FPS = 25.0
@@ -34,6 +35,26 @@ def _output_size(project: Project, max_height: int) -> tuple[int, int]:
     ref = used[0]
     height = _even(min(max_height, max(c.height for c in used)))
     return _even(height * ref.width / ref.height), height
+
+
+def _transition_chain(project: Project) -> list[str]:
+    """Enchaîne les plans avec xfade (image) et acrossfade (son), un chevauchement par jonction."""
+    timeline = project.timeline
+    kind = project.transition.xfade
+    chains: list[str] = []
+    accumulated = item_duration(timeline[0])
+    last = len(timeline) - 1
+    for i, d in enumerate(overlaps(timeline, project.transition), start=1):
+        v_in = "v0" if i == 1 else f"xv{i - 1}"
+        a_in = "a0" if i == 1 else f"xa{i - 1}"
+        v_out, a_out = ("v", "a") if i == last else (f"xv{i}", f"xa{i}")
+        chains.append(
+            f"[{v_in}][v{i}]xfade=transition={kind}:duration={d:.6f}:offset={accumulated - d:.6f}"
+            f"[{v_out}]"
+        )
+        chains.append(f"[{a_in}][a{i}]acrossfade=d={d:.6f}[{a_out}]")
+        accumulated += item_duration(timeline[i]) - d
+    return chains
 
 
 def build_render_command(
@@ -78,8 +99,12 @@ def build_render_command(
             ]
             chains.append(f"[{n_inputs}:a]{fmt},asetpts=PTS-STARTPTS[a{i}]")
             n_inputs += 1
-    pairs = "".join(f"[v{i}][a{i}]" for i in range(len(project.timeline)))
-    chains.append(f"{pairs}concat=n={len(project.timeline)}:v=1:a=1[v][a]")
+    n_items = len(project.timeline)
+    if project.transition.active and n_items > 1:
+        chains += _transition_chain(project)
+    else:
+        pairs = "".join(f"[v{i}][a{i}]" for i in range(n_items))
+        chains.append(f"{pairs}concat=n={n_items}:v=1:a=1[v][a]")
     return [
         ffmpeg,
         "-hide_banner",

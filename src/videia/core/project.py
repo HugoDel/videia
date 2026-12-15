@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from videia.core.media import VideoInfo
+from videia.core.transitions import Transition, TransitionError
 
 FORMAT_VERSION = 1
 
@@ -57,6 +58,7 @@ class Project:
     name: str
     clips: list[Clip] = field(default_factory=list)
     timeline: list[TimelineItem] = field(default_factory=list)
+    transition: Transition = field(default_factory=Transition)
 
 
 def _to_str(path: Path, base: Path) -> str:
@@ -90,6 +92,7 @@ def save_project(project: Project, file: Path) -> None:
             for c in project.clips
         ],
         "timeline": [{"clip": t.clip, "start": t.start, "end": t.end} for t in project.timeline],
+        "transition": {"kind": project.transition.kind, "duration": project.transition.duration},
     }
     file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -123,14 +126,18 @@ def load_project(file: Path) -> Project:
             for t in data["timeline"]
         ]
         name = str(data["name"])
-    except (KeyError, TypeError, ValueError) as e:
+        raw = data.get("transition") or {}
+        transition = Transition(
+            str(raw.get("kind", "none")), float(raw.get("duration", Transition().duration))
+        )
+    except (KeyError, TypeError, ValueError, AttributeError, TransitionError) as e:
         raise ProjectError(f"Projet invalide : {file} ({e!r})") from e
     if any(not 0 <= t.clip < len(clips) for t in timeline):
         raise ProjectError(f"Projet invalide : plan référençant un clip inexistant ({file})")
     for t in timeline:
         if not 0 <= t.start < t.end <= clips[t.clip].duration + 0.01:
             raise ProjectError(f"Projet invalide : plage {t.start}-{t.end} hors du clip ({file})")
-    return Project(name=name, clips=clips, timeline=timeline)
+    return Project(name=name, clips=clips, timeline=timeline, transition=transition)
 
 
 def project_from_videos(
