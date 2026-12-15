@@ -49,3 +49,6 @@ Raisons :
 5. Point faible assumé : l'aperçu. Mitigation : proxies basse résolution, rendu complet à l'export.
 
 Architecture : cœur métier sans UI (`core/`) + UI Qt fine (`ui/`). Cela permet de changer d'UI plus tard sans réécrire la logique.
+
+## Note
+OpenMontage (AGPLv3) est en cours d'évaluation comme base possible, voire comme remplacement du projet ; la recommandation ci-dessus est provisoire. Exigence matérielle : NPU → iGPU → CPU pour l'inférence.

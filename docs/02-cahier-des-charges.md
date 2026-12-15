@@ -5,13 +5,14 @@ Application de bureau Windows 10+ et Ubuntu 22.04+ qui transforme des rushes en 
 
 ## 2. Périmètre
 **Inclus (MVP)**
-- Import de vidéos (MP4/MOV/MKV) et dossiers.
+- Import de vidéos (MP4/MOV/MKV, **dont AV1**) et dossiers.
 - Détection de scènes et découpe en clips.
 - Timeline multi-pistes (1 vidéo, 1 titre, 1 musique) : déplacer, couper, supprimer, réordonner.
 - Transitions entre clips (fondu, fondu enchaîné, glissé).
-- Titres automatiques : date (métadonnées) et lieu (GPS → géocodage inverse).
-- Musique : bibliothèque en ligne libre de droits **ou** génération IA ; ajustement à la durée, fondu, ducking basique.
-- Export MP4 H.264 (720p/1080p).
+- Titres automatiques : date (métadonnées) et lieu (GPS → géocodage inverse). Placements au choix : bas, bas droite, deux lignes, etc.
+- Musique : bibliothèque **Pixabay** **ou** génération IA via **Suno** (clé API saisie dans l'interface) ; ajustement à la durée, fondu, ducking basique.
+- Mixage de la piste audio d'origine de la vidéo avec la piste musique (niveaux réglables).
+- Export H.264 **ou AV1** avec profils prédéfinis (ex. partage WhatsApp, HD pour archivage), notamment sur le bitrate.
 - Sauvegarde/chargement de projet (JSON).
 
 **Exclu (hors MVP)**
@@ -26,28 +27,31 @@ Application de bureau Windows 10+ et Ubuntu 22.04+ qui transforme des rushes en 
 | US4 | j'ajuste la timeline à la main (couper, déplacer, supprimer) | Must |
 | US5 | j'exporte le résultat en MP4 | Must |
 | US6 | des transitions sont ajoutées entre clips | Should |
-| US7 | un titre avec lieu et date est généré par clip/séquence | Should |
+| US7 | un titre avec lieu et date est généré par clip/séquence, avec choix du placement (bas, bas droite, deux lignes…) | Should |
 | US8 | j'ajoute de la musique d'une bibliothèque en ligne | Should |
-| US9 | je génère une musique par IA | Could |
+| US9 | je génère une musique par IA (Suno, clé API saisie dans l'interface) | Could |
 | US10 | je sauvegarde et rouvre mon projet | Must |
+| US12 | je règle le mixage entre l'audio de la vidéo et la musique | Should |
+| US13 | j'importe de l'AV1 et j'exporte en AV1/H.264 avec un profil prédéfini (WhatsApp, archivage HD…) | Must |
 | US11 | l'appli sélectionne automatiquement les meilleurs plans (netteté, mouvement) | Could |
 
 Chaque US aura des critères d'acceptation Given/When/Then dans `docs/stories/`.
 
 ## 4. Exigences non fonctionnelles
 - Multiplateforme : même comportement Windows/Ubuntu (CI sur les deux).
-- Analyse : ≥ 1x temps réel sur CPU courant, sans GPU obligatoire.
+- Analyse : accélération matérielle par ordre de priorité **NPU → iGPU → CPU** (ex. OpenVINO), repli CPU garanti ; ≥ 1x temps réel sur CPU seul.
+- AV1 : décodage/encodage via FFmpeg (SVT-AV1/libaom, ou encodeur matériel si dispo).
+- La clé API Suno est stockée localement (trousseau de l'OS), jamais dans le dépôt.
 - Confidentialité : traitement local par défaut ; envoi réseau (géocodage, musique) explicite et désactivable.
 - Les clés API ne sont jamais dans le dépôt.
 - Licences : musique libre de droits uniquement, licence affichée ; dépendances compatibles (FFmpeg LGPL, Qt LGPL).
 - Couverture de tests du cœur ≥ 80 %.
 
 ## 5. Décisions ouvertes (à trancher par Hugo)
-1. Bibliothèque musique : Pixabay, Free Music Archive, Jamendo, autre ?
-2. Génération musique IA : quel service/API (coût, licence d'usage) ?
-3. Géocodage : Nominatim (gratuit, quotas stricts) ou service payant ?
-4. Langue de l'interface : FR seul ou FR/EN ?
-5. Distribution : installeur Windows + .deb/AppImage ?
+1. ~~Bibliothèque musique~~ : Pixabay (décidé). ~~Génération IA~~ : Suno, clé API dans l'interface (décidé ; à vérifier : Suno n'a pas d'API publique officielle, voir licences et conditions d'usage).
+2. Géocodage : Nominatim (gratuit, quotas stricts) ou service payant ?
+3. Langue de l'interface : FR seul ou FR/EN ?
+4. Distribution : installeur Windows + .deb/AppImage ?
 
 ## 6. Jalons
 - M0 : squelette, CI Windows+Ubuntu, pipeline FFmpeg minimal.
@@ -55,3 +59,6 @@ Chaque US aura des critères d'acceptation Given/When/Then dans `docs/stories/`.
 - M2 : transitions, titres lieu/date (US6-7).
 - M3 : musique (US8, puis US9).
 - M4 : packaging et stabilisation.
+
+## 7. Évaluation en cours : OpenMontage
+[OpenMontage](https://github.com/openmontageinc/openmontage) (AGPLv3) est évalué par une autre session comme base possible, voire comme remplacement du projet. Le périmètre et la stack ci-dessus restent provisoires dans l'attente de cette évaluation.
