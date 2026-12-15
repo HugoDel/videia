@@ -112,13 +112,8 @@ def pick_encoder(
     raise NoEncoderError(f"aucun encodeur {codec} utilisable dans ce build de ffmpeg")
 
 
-def build_command(
-    profile: ExportProfile,
-    source: Path,
-    output: Path,
-    encoder: str,
-    ffmpeg: str = "ffmpeg",
-) -> list[str]:
+def encoding_args(profile: ExportProfile, encoder: str) -> list[str]:
+    """Arguments d'encodage (vidéo, audio, conteneur) communs à tous les exports."""
     if encoder not in ENCODER_PREFERENCE[profile.codec]:
         raise ValueError(f"encodeur {encoder} incompatible avec le codec {profile.codec}")
     vbitrate = f"{profile.video_kbps}k"
@@ -129,13 +124,6 @@ def build_command(
         else ("-maxrate", vbitrate, "-bufsize", f"{profile.video_kbps * 2}k")
     )
     return [
-        ffmpeg,
-        "-hide_banner",
-        "-y",
-        "-i",
-        str(source),
-        "-vf",
-        f"scale=-2:'min({profile.max_height},ih)'",
         "-c:v",
         encoder,
         "-b:v",
@@ -150,6 +138,25 @@ def build_command(
         f"{profile.audio_kbps}k",
         "-movflags",
         "+faststart",
+    ]
+
+
+def build_command(
+    profile: ExportProfile,
+    source: Path,
+    output: Path,
+    encoder: str,
+    ffmpeg: str = "ffmpeg",
+) -> list[str]:
+    return [
+        ffmpeg,
+        "-hide_banner",
+        "-y",
+        "-i",
+        str(source),
+        "-vf",
+        f"scale=-2:'min({profile.max_height},ih)'",
+        *encoding_args(profile, encoder),
         str(output),
     ]
 

@@ -80,3 +80,55 @@ def test_edits_in_panel_are_kept_in_the_project_and_saved(qtbot: QtBot, tmp_path
     target = tmp_path / "p.json"
     w.save_project_to(target)
     assert load_project(target).timeline == w._timeline
+
+
+def test_export_timeline_uses_render_with_profile_and_originals(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    from videia.core.project import Project
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    calls: list[tuple[Project, str, Path]] = []
+
+    def fake_render(project: Project, profile: str, output: Path) -> Path:
+        calls.append((project, profile, output))
+        return output
+
+    w = _window(qtbot, tmp_path, [])
+    w._render = fake_render
+    w.import_panel.add_sources([media])
+    w.proxies[media] = tmp_path / "a.proxy.mov"
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    out = tmp_path / "out.mp4"
+    with qtbot.waitSignal(w.task_done, timeout=5000) as sig:
+        w.export_timeline("whatsapp", out)
+    assert sig.args == ["export", ""]
+    project, profile, output = calls[0]
+    assert (profile, output) == ("whatsapp", out)
+    assert project.timeline == w._timeline
+    assert project.clips[0].export_path == media  # l'original, pas le proxy
+
+
+def test_export_empty_timeline_reports_error(qtbot: QtBot, tmp_path: Path) -> None:
+    w = _window(qtbot, tmp_path, [])
+    w.export_timeline("whatsapp", tmp_path / "o.mp4")
+    assert w.errors == ["La timeline est vide."]  # type: ignore[attr-defined]
+
+
+def test_export_failure_is_reported(qtbot: QtBot, tmp_path: Path) -> None:
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+
+    def failing(project: object, profile: str, output: Path) -> Path:
+        raise RuntimeError("disque plein")
+
+    w._render = failing  # type: ignore[assignment]
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    with qtbot.waitSignal(w.task_done, timeout=5000) as sig:
+        w.export_timeline("whatsapp", tmp_path / "o.mp4")
+    assert sig.args == ["export", "disque plein"]

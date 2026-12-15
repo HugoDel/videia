@@ -22,7 +22,7 @@ class ExportDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(f"Exporter l'original de : {clip_name}"))
+        layout.addWidget(QLabel(f"Exporter : {clip_name}"))
         layout.addWidget(self.profiles)
         layout.addWidget(buttons)
 

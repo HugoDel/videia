@@ -263,3 +263,81 @@ def test_US4_edited_timeline_survives_save_and_reload(tmp_path: Path) -> None:
     project.timeline = delete_item(move_item(split_at(project.timeline, 1.0), 3, 0), 1)
     save_project(project, tmp_path / "p.videia.json")
     assert load_project(tmp_path / "p.videia.json") == project
+
+
+# ---------- US5 : export de la timeline ----------
+def _av1_or_skip() -> None:
+    try:
+        pick_encoder("av1", list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        pytest.skip("aucun encodeur AV1 utilisable")
+
+
+def test_US5_export_has_items_in_order_right_duration_and_audio(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+    from videia.core.timeline import move_item, total_duration
+
+    _av1_or_skip()
+    _, project = _analyzed(tmp_path)
+    project.timeline = move_item(project.timeline, 2, 0)  # le vert (scène 3) en premier
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    info = probe_video(out)
+    assert (info.codec, info.has_audio) == ("av1", True)
+    assert info.duration == pytest.approx(total_duration(project.timeline), abs=0.3)
+    # premier plan = vert uni : la 1re image exportée est verte, pas la mire de la scène 1
+    first = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(out), "-frames:v", "1", "-vf", "scale=1:1,format=rgb24",
+         "-f", "rawvideo", "-"],
+        check=True, capture_output=True,
+    ).stdout  # fmt: skip
+    assert first[1] > first[0] and first[1] > first[2]  # canal vert dominant
+
+
+def test_US5_export_reads_originals_not_proxies(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    _, project = _analyzed(tmp_path, with_proxy=True)
+    project.clips[0].proxy_path.unlink()  # type: ignore[union-attr]  # si le proxy était lu : échec
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    assert probe_video(out).duration == pytest.approx(6.0, abs=0.3)
+
+
+def test_US5_mixed_sizes_and_missing_audio_are_normalised(tmp_path: Path) -> None:
+    from videia.core.analysis import analyze_videos
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    a = make_clip(tmp_path / "a.mp4", "testsrc2=d=2:s=640x360:r=25")
+    b = make_clip(tmp_path / "b.mp4", "testsrc2=d=2:s=320x240:r=30", audio=False)
+    project = analyze_videos("t", [probe_video(a), probe_video(b)])
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    info = probe_video(out)
+    assert (info.width, info.height, info.has_audio) == (640, 360, True)
+    assert info.duration == pytest.approx(4.0, abs=0.3)
+
+
+def test_US5_partial_cut_exports_only_the_selected_range(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    video = make_clip(tmp_path / "a.mp4", "testsrc2=d=6:s=320x240:r=25")
+    i = probe_video(video)
+    clip = Clip(video, i.codec, i.width, i.height, i.fps, i.duration, True)
+    project = Project("t", [clip], [TimelineItem(0, 1.0, 2.5)])
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    assert probe_video(out).duration == pytest.approx(1.5, abs=0.25)
+
+
+def test_US5_empty_timeline_or_ffmpeg_failure_raises_and_leaves_no_file(tmp_path: Path) -> None:
+    from videia.core.export import ExportError
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    clip = Clip(tmp_path / "absent.mp4", "h264", 320, 240, 25.0, 2.0, True)
+    out = tmp_path / "out.mp4"
+    with pytest.raises(ExportError):
+        render_project(Project("t", [clip], []), "archivage-av1", out)
+    with pytest.raises(ExportError):
+        render_project(Project("t", [clip], [TimelineItem(0, 0.0, 1.0)]), "archivage-av1", out)
+    assert list(tmp_path.glob("out*")) == []

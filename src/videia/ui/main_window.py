@@ -29,6 +29,7 @@ from videia.core.project import (
     videos_from_project,
 )
 from videia.core.proxy import ProxyCache, ProxyLink, ProxyPlan, plan_proxies
+from videia.core.render import render_project
 from videia.core.scenes import Scene, detect_scenes
 from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
@@ -57,6 +58,7 @@ class MainWindow(QMainWindow):
         make_proxy: Callable[[VideoInfo], ProxyLink] | None = None,
         detect: Callable[[Path], list[Scene]] = detect_scenes,
         export: Callable[[str, Path, Path], str] | None = None,
+        render: Callable[[Project, str, Path], Path] = render_project,
     ) -> None:
         super().__init__()
         self.setWindowTitle("videia")
@@ -64,6 +66,7 @@ class MainWindow(QMainWindow):
         self._make_proxy = make_proxy or self.cache.generate
         self._detect = detect
         self._export = export or self._export_real
+        self._render = render
         self.proxies: dict[Path, Path] = {}
         self.scenes: dict[Path, list[Scene]] = {}
         self.project_file: Path | None = None
@@ -308,16 +311,42 @@ class MainWindow(QMainWindow):
             "export", lambda _p: self._export(profile_key, source, output), done, "Export en cours…"
         )
 
+    def export_timeline(self, profile_key: str, output: Path) -> None:
+        """US5 : exporte la timeline (plans découpés dans les originaux)."""
+        if not self._timeline:
+            self._show_error("La timeline est vide.")
+            return
+        project = self._project(output.stem)
+
+        def done(result: object) -> None:
+            self.statusBar().showMessage(f"Export terminé : {result}")
+
+        self._start(
+            "export",
+            lambda _p: self._render(project, profile_key, output),
+            done,
+            "Export de la timeline…",
+        )
+
     def _choose_export(self) -> None:
         info = self.import_panel.selected_video()
-        if info is None:
-            self._show_error("Sélectionnez d'abord une vidéo dans la liste.")
+        if self._timeline:
+            label = f"la timeline ({len(self._timeline)} plan(s))"
+        elif info is not None:
+            label = info.path.name
+        else:
+            self._show_error("Créez une timeline ou sélectionnez une vidéo dans la liste.")
             return
-        dialog = ExportDialog(info.path.name, self)
+        dialog = ExportDialog(label, self)
         if dialog.exec() != ExportDialog.DialogCode.Accepted:
             return
         key = dialog.selected_profile()
         name, _ = QFileDialog.getSaveFileName(self, "Exporter vers", "", "Vidéo MP4 (*.mp4)")
-        if name:
-            file = Path(name)
-            self.export_selected(key, file if file.suffix else file.with_suffix(".mp4"))
+        if not name:
+            return
+        file = Path(name)
+        file = file if file.suffix else file.with_suffix(".mp4")
+        if self._timeline:
+            self.export_timeline(key, file)
+        else:
+            self.export_selected(key, file)
