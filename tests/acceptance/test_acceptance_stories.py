@@ -159,3 +159,23 @@ def test_US14_export_uses_original_not_proxy(tmp_path: Path) -> None:
         PROFILES["archivage-av1"], clip.export_path, tmp_path / "o.mp4", "libsvtav1"
     )
     assert cmd[cmd.index("-i") + 1] == str(src)
+
+
+def test_US13_h264_export_uses_free_openh264(tmp_path: Path) -> None:
+    import os
+
+    try:
+        enc = pick_encoder("h264", list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        if os.environ.get("VIDEIA_REQUIRE_H264"):
+            pytest.fail("H.264 exigé mais aucun encodeur utilisable")
+        pytest.skip("aucun encodeur H.264 utilisable")
+    if os.environ.get("VIDEIA_REQUIRE_H264"):
+        assert enc == "libopenh264"
+    big = make_clip(tmp_path / "big.mp4", "testsrc2=d=2:s=1920x1080:r=25")
+    out = tmp_path / "wa.mp4"
+    subprocess.run(
+        build_command(PROFILES["whatsapp"], big, out, enc), check=True, capture_output=True
+    )
+    info = probe_video(out)
+    assert (info.codec, info.height, info.has_audio) == ("h264", 720, True)

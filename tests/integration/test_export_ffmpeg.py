@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Export réel : on encode un petit média avec chaque profil dont un encodeur fonctionne."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -40,6 +41,8 @@ def test_export_profile_produces_expected_file(key: str, source: Path, tmp_path:
     try:
         encoder = pick_encoder(profile.codec, list_encoders(), works=encoder_works)
     except NoEncoderError:
+        if os.environ.get("VIDEIA_REQUIRE_H264"):
+            pytest.fail(f"aucun encodeur {profile.codec} utilisable alors que la CI l'exige")
         pytest.skip(f"aucun encodeur {profile.codec} utilisable sur cette machine")
     out = tmp_path / "out.mp4"
     subprocess.run(build_command(profile, source, out, encoder), check=True, capture_output=True)
