@@ -31,8 +31,8 @@ Un worktree par agent actif pour éviter les conflits d'état ; suppression apr�
 
 ## Structure du dépôt prévue
 ```
-core/      logique métier (scènes, timeline, export, titres, musique), sans UI
-ui/        interface Qt
+src/videia/core/  logique métier (scènes, timeline, export, titres, musique), sans UI
+src/videia/ui/    interface Qt
 tests/     unit/, integration/, fixtures/
 docs/      stacks, cahier des charges, stories, ADR
 ```
