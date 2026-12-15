@@ -102,3 +102,64 @@ def test_timeline_index_out_of_range(tmp_path: Path) -> None:
     )
     with pytest.raises(ProjectError):
         load_project(f)
+
+
+def test_moved_project_keeps_proxy_link_and_export_on_original(tmp_path: Path) -> None:
+    f = tmp_path / "p.videia.json"
+    save_project(_project(tmp_path), f)
+    moved = tmp_path / "ailleurs" / "p.videia.json"
+    moved.parent.mkdir()
+    f.rename(moved)
+    clip = load_project(moved).clips[0]
+    assert clip.proxy_path == tmp_path / "ailleurs" / "proxies" / "a.mov"
+    assert clip.edit_path == clip.proxy_path
+    assert clip.export_path == tmp_path / "ailleurs" / "rushs" / "a.mp4"
+
+
+def test_roundtrip_several_clips_and_timeline_order(tmp_path: Path) -> None:
+    def clip(name: str, proxy: bool) -> Clip:
+        return Clip(
+            tmp_path / name, "av1", 1920, 1080, 25.0, 10.0, False,
+            tmp_path / f"{name}.proxy.mov" if proxy else None,
+        )  # fmt: skip
+
+    p = Project(
+        "multi",
+        [clip("a.mkv", True), clip("b.mkv", False)],
+        [TimelineItem(1, 0.0, 2.0), TimelineItem(0, 3.0, 5.5), TimelineItem(1, 4.0, 9.0)],
+    )
+    f = tmp_path / "p.json"
+    save_project(p, f)
+    assert load_project(f) == p
+
+
+def test_save_overwrites_and_is_valid_utf8_json(tmp_path: Path) -> None:
+    f = tmp_path / "p.json"
+    p = _project(tmp_path)
+    p.name = "Été à la mer"
+    save_project(p, f)
+    save_project(p, f)
+    assert load_project(f).name == "Été à la mer"
+
+
+@pytest.mark.parametrize("start,end", [(2.0, 1.0), (1.0, 1.0), (-1.0, 2.0), (0.0, 99.0)])
+def test_invalid_timeline_range_rejected(tmp_path: Path, start: float, end: float) -> None:
+    p = _project(tmp_path)  # durée du clip : 12.5 s
+    p.timeline = [TimelineItem(0, start, end)]
+    f = tmp_path / "p.json"
+    save_project(p, f)
+    with pytest.raises(ProjectError):
+        load_project(f)
+
+
+@pytest.mark.parametrize("clips", ["null", "{}", "[1]", '["x"]'])
+def test_malformed_clips_raise_project_error(tmp_path: Path, clips: str) -> None:
+    f = tmp_path / "p.json"
+    f.write_text(f'{{"version": 1, "name": "x", "clips": {clips}, "timeline": []}}')
+    with pytest.raises(ProjectError):
+        load_project(f)
+
+
+def test_directory_instead_of_file(tmp_path: Path) -> None:
+    with pytest.raises(ProjectError):
+        load_project(tmp_path)

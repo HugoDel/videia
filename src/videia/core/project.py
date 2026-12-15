@@ -100,6 +100,8 @@ def load_project(file: Path) -> Project:
     if not isinstance(data, dict) or data.get("version") != FORMAT_VERSION:
         raise ProjectError(f"Projet : version non gérée ({file})")
     base = file.resolve().parent
+    if not isinstance(data.get("clips"), list) or not isinstance(data.get("timeline"), list):
+        raise ProjectError(f"Projet invalide : clips/timeline attendus en liste ({file})")
     try:
         clips = [
             Clip(
@@ -123,4 +125,7 @@ def load_project(file: Path) -> Project:
         raise ProjectError(f"Projet invalide : {file} ({e!r})") from e
     if any(not 0 <= t.clip < len(clips) for t in timeline):
         raise ProjectError(f"Projet invalide : plan référençant un clip inexistant ({file})")
+    for t in timeline:
+        if not 0 <= t.start < t.end <= clips[t.clip].duration + 0.01:
+            raise ProjectError(f"Projet invalide : plage {t.start}-{t.end} hors du clip ({file})")
     return Project(name=name, clips=clips, timeline=timeline)
