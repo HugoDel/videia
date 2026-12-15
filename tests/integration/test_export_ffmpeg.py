@@ -70,3 +70,29 @@ def test_export_never_upscales(tmp_path: Path) -> None:
         capture_output=True,
     )
     assert probe_video(out).height == 240
+
+
+@pytest.mark.parametrize("key", sorted(PROFILES))
+def test_render_timeline_with_every_profile(key: str, tmp_path: Path) -> None:
+    from videia.core.project import Clip, Project, TimelineItem
+    from videia.core.render import render_project
+
+    profile = PROFILES[key]
+    try:
+        pick_encoder(profile.codec, list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        if os.environ.get("VIDEIA_REQUIRE_H264"):
+            pytest.fail(f"aucun encodeur {profile.codec} utilisable alors que la CI l'exige")
+        pytest.skip(f"aucun encodeur {profile.codec} utilisable sur cette machine")
+    src = tmp_path / "s.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=d=4:s=1280x720:r=25",
+         "-f", "lavfi", "-i", "sine=d=4", "-shortest", str(src)],
+        check=True,
+    )  # fmt: skip
+    clip = Clip(src, "mpeg4", 1280, 720, 25.0, 4.0, True)
+    project = Project("t", [clip], [TimelineItem(0, 0.0, 1.0), TimelineItem(0, 2.0, 3.5)])
+    info = probe_video(render_project(project, key, tmp_path / "o.mp4"))
+    assert (info.codec, info.has_audio) == (profile.codec, True)
+    assert info.height == min(profile.max_height, 720)
+    assert info.duration == pytest.approx(2.5, abs=0.3)

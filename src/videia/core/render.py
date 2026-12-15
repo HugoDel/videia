@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Export de la timeline (US5) : un seul appel ffmpeg, plans découpés dans les originaux."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+from videia.core.export import (
+    PROFILES,
+    ExportProfile,
+    NoEncoderError,
+    encoder_works,
+    encoding_args,
+    list_encoders,
+    pick_encoder,
+)
+from videia.core.project import Project
+from videia.core.timeline import item_duration
+
+AUDIO_RATE = 48_000
+DEFAULT_FPS = 25.0
+
+
+class ExportError(Exception):
+    """Export impossible (timeline vide, ffmpeg en échec, encodeur absent)."""
+
+
+def _even(value: float) -> int:
+    return max(2, int(round(value / 2)) * 2)
+
+
+def _output_size(project: Project, max_height: int) -> tuple[int, int]:
+    used = [project.clips[t.clip] for t in project.timeline]
+    ref = used[0]
+    height = _even(min(max_height, max(c.height for c in used)))
+    return _even(height * ref.width / ref.height), height
+
+
+def build_render_command(
+    project: Project,
+    profile: ExportProfile,
+    encoder: str,
+    output: Path,
+    ffmpeg: str = "ffmpeg",
+) -> list[str]:
+    if not project.timeline:
+        raise ExportError("la timeline est vide")
+    width, height = _output_size(project, profile.max_height)
+    fps = project.clips[project.timeline[0].clip].fps or DEFAULT_FPS
+
+    inputs: list[str] = []
+    chains: list[str] = []
+    n_inputs = 0
+    for i, item in enumerate(project.timeline):
+        clip = project.clips[item.clip]
+        dur = item_duration(item)
+        inputs += ["-ss", f"{item.start:.6f}", "-t", f"{dur:.6f}", "-i", str(clip.export_path)]
+        video_index = n_inputs
+        n_inputs += 1
+        chains.append(
+            f"[{video_index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps:g},format=yuv420p,"
+            f"setpts=PTS-STARTPTS[v{i}]"
+        )
+        fmt = f"aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
+        if clip.has_audio:
+            chains.append(
+                f"[{video_index}:a:0]{fmt},apad,atrim=duration={dur:.6f},asetpts=PTS-STARTPTS[a{i}]"
+            )
+        else:
+            inputs += [
+                "-f",
+                "lavfi",
+                "-t",
+                f"{dur:.6f}",
+                "-i",
+                f"anullsrc=r={AUDIO_RATE}:cl=stereo",
+            ]
+            chains.append(f"[{n_inputs}:a]{fmt},asetpts=PTS-STARTPTS[a{i}]")
+            n_inputs += 1
+    pairs = "".join(f"[v{i}][a{i}]" for i in range(len(project.timeline)))
+    chains.append(f"{pairs}concat=n={len(project.timeline)}:v=1:a=1[v][a]")
+    return [
+        ffmpeg,
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        *inputs,
+        "-filter_complex",
+        ";".join(chains),
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        *encoding_args(profile, encoder),
+        str(output),
+    ]
+
+
+def render_project(
+    project: Project,
+    profile_key: str,
+    output: Path,
+    *,
+    ffmpeg: str = "ffmpeg",
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+) -> Path:
+    """Exporte la timeline dans `output` (écriture atomique) et renvoie son chemin."""
+    if not project.timeline:
+        raise ExportError("la timeline est vide")
+    profile = PROFILES[profile_key]
+    try:
+        encoder = pick_encoder(
+            profile.codec, list_encoders(ffmpeg), works=lambda e: encoder_works(e, ffmpeg)
+        )
+    except (NoEncoderError, OSError, subprocess.CalledProcessError) as exc:
+        raise ExportError(str(exc) or "ffmpeg introuvable") from exc
+    tmp = output.with_name(output.stem + ".part.mp4")
+    cmd = build_render_command(project, profile, encoder, tmp, ffmpeg)
+    try:
+        if run is not None:
+            run(cmd)
+        else:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+        os.replace(tmp, output)
+    except subprocess.CalledProcessError as exc:
+        tail = (exc.stderr or "").strip().splitlines()[-3:]
+        raise ExportError("ffmpeg a échoué : " + " | ".join(tail)) from exc
+    except OSError as exc:
+        raise ExportError(f"export impossible : {exc}") from exc
+    finally:
+        tmp.unlink(missing_ok=True)
+    return output

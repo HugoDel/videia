@@ -101,3 +101,46 @@ def test_main_window_reports_analysis_failure(qtbot: QtBot, tmp_path: Path) -> N
     qtbot.waitUntil(lambda: "Échec" in win.status.text(), timeout=5000)
     qtbot.waitUntil(win.analyze_button.isEnabled, timeout=5000)
     assert win.project.timeline == []
+
+
+def test_export_button_needs_a_timeline_and_defaults_to_av1(qtbot: QtBot) -> None:
+    win = MainWindow()
+    qtbot.addWidget(win)
+    assert not win.export_button.isEnabled()
+    assert win.profile_combo.currentData() == "archivage-av1"
+    win._on_analyzed(_project())
+    assert win.export_button.isEnabled()
+
+
+def test_export_runs_in_background_with_chosen_profile_and_file(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    calls: list[tuple[str, Path]] = []
+
+    def fake_render(project: Project, profile: str, output: Path) -> Path:
+        calls.append((profile, output))
+        return output
+
+    target = tmp_path / "out.mp4"
+    win = MainWindow(render=fake_render, choose_output=lambda: target)
+    qtbot.addWidget(win)
+    win._on_analyzed(_project())
+    win.profile_combo.setCurrentIndex(win.profile_combo.findData("whatsapp"))
+    win.start_export()
+    qtbot.waitUntil(lambda: "Exporté" in win.status.text(), timeout=5000)
+    assert calls == [("whatsapp", target)]
+
+
+def test_export_cancelled_or_failed_is_reported(qtbot: QtBot, tmp_path: Path) -> None:
+    def failing(project: Project, profile: str, output: Path) -> Path:
+        raise RuntimeError("disque plein")
+
+    win = MainWindow(render=failing, choose_output=lambda: None)
+    qtbot.addWidget(win)
+    win._on_analyzed(_project())
+    win.start_export()  # dialogue annulé : rien ne part
+    assert "Exporté" not in win.status.text() and "Échec" not in win.status.text()
+    win._choose_output = lambda: tmp_path / "o.mp4"
+    win.start_export()
+    qtbot.waitUntil(lambda: "Échec de l'export : disque plein" in win.status.text(), timeout=5000)
+    qtbot.waitUntil(win.export_button.isEnabled, timeout=5000)

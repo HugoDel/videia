@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Parcours bout en bout : import -> proxy -> scènes -> projet -> rechargement -> export."""
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,6 @@ from videia.core.export import (
     DEFAULT_PROFILE,
     PROFILES,
     NoEncoderError,
-    build_command,
     encoder_works,
     list_encoders,
     pick_encoder,
@@ -20,8 +18,9 @@ from videia.core.export import (
 from videia.core.media import find_videos, probe_video
 from videia.core.project import Clip, Project, TimelineItem, load_project, save_project
 from videia.core.proxy import ProxyCache
+from videia.core.render import render_project
 from videia.core.scenes import detect_scenes
-from videia.core.timeline import delete_item, split_at
+from videia.core.timeline import delete_item, split_at, total_duration
 
 pytestmark = requires_ffmpeg
 
@@ -70,18 +69,13 @@ def test_import_proxy_scenes_save_reload_export(tmp_path: Path) -> None:
     assert loaded.timeline == project.timeline
     assert loaded.clips[0].path.is_file() and loaded.clips[0].proxy_path.is_file()  # type: ignore[union-attr]
 
-    # 5. export depuis l'ORIGINAL, profil AV1 par défaut
-    profile = PROFILES[DEFAULT_PROFILE]
+    # 5. export de la timeline éditée depuis les ORIGINAUX, profil AV1 par défaut
+    assert loaded.clips[0].edit_path != loaded.clips[0].export_path
     try:
-        encoder = pick_encoder(profile.codec, list_encoders(), works=encoder_works)
+        pick_encoder(PROFILES[DEFAULT_PROFILE].codec, list_encoders(), works=encoder_works)
     except NoEncoderError:
         pytest.skip("aucun encodeur AV1 utilisable")
-    out = tmp_path / "export.mp4"
-    cmd = build_command(profile, loaded.clips[0].export_path, out, encoder)
-    assert cmd[cmd.index("-i") + 1] == str(loaded.clips[0].path)
-    subprocess.run(cmd, check=True, capture_output=True)
+    out = render_project(loaded, DEFAULT_PROFILE, tmp_path / "export.mp4")
     result = probe_video(out)
     assert (result.codec, result.height, result.has_audio) == ("av1", 720, True)
-    assert result.duration == pytest.approx(
-        info.duration, abs=0.3
-    )  # (US5 : export de la timeline à venir)
+    assert result.duration == pytest.approx(total_duration(loaded.timeline), abs=0.3)
