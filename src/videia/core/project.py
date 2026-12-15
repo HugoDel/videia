@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from videia.core.media import VideoInfo
+
 FORMAT_VERSION = 1
 
 
@@ -129,3 +131,33 @@ def load_project(file: Path) -> Project:
         if not 0 <= t.start < t.end <= clips[t.clip].duration + 0.01:
             raise ProjectError(f"Projet invalide : plage {t.start}-{t.end} hors du clip ({file})")
     return Project(name=name, clips=clips, timeline=timeline)
+
+
+def project_from_videos(
+    name: str, videos: list[VideoInfo], proxies: dict[Path, Path] | None = None
+) -> Project:
+    proxies = proxies or {}
+    return Project(
+        name=name,
+        clips=[
+            Clip(
+                v.path,
+                v.codec,
+                v.width,
+                v.height,
+                v.fps,
+                v.duration,
+                v.has_audio,
+                proxies.get(v.path),
+            )
+            for v in videos
+        ],
+    )
+
+
+def videos_from_project(project: Project) -> tuple[list[VideoInfo], dict[Path, Path]]:
+    videos = [
+        VideoInfo(c.path, c.codec, c.width, c.height, c.fps, c.duration, c.has_audio)
+        for c in project.clips
+    ]
+    return videos, {c.path: c.proxy_path for c in project.clips if c.proxy_path}

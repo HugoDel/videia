@@ -38,7 +38,7 @@ def test_row_shows_metadata(qtbot: QtBot, tmp_path: Path) -> None:
     panel = _panel(qtbot)
     panel.add_sources([tmp_path])
     texts = [panel.table.item(0, c).text() for c in range(panel.table.columnCount())]
-    assert texts == ["a.mp4", "av1", "1920x1080", "30.0", "01:06", "oui"]
+    assert texts == ["a.mp4", "av1", "1920x1080", "30.0", "01:06", "oui", "non"]
 
 
 def test_reimport_does_not_duplicate(qtbot: QtBot, tmp_path: Path) -> None:
