@@ -34,7 +34,7 @@ from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
 from videia.ui.proxy_dialog import ProxyOfferDialog
 from videia.ui.scenes_panel import ScenesPanel
-from videia.ui.timeline_view import TimelineView
+from videia.ui.timeline_panel import TimelinePanel
 from videia.ui.workers import ProgressCallback, Worker
 
 PROJECT_FILTER = "Projet videia (*.json)"
@@ -79,9 +79,12 @@ class MainWindow(QMainWindow):
         dock.setWidget(self.scenes_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
-        self.timeline_view = TimelineView()
+        self.timeline_panel = TimelinePanel()
+        self.timeline_view = self.timeline_panel.view
+        self.timeline_panel.timeline_changed.connect(self._on_timeline_edited)
+        self.timeline_panel.error.connect(self.statusBar().showMessage)
         timeline_dock = QDockWidget("Timeline", self)
-        timeline_dock.setWidget(self.timeline_view)
+        timeline_dock.setWidget(self.timeline_panel)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, timeline_dock)
 
         self.progress = QProgressBar()
@@ -222,7 +225,11 @@ class MainWindow(QMainWindow):
         self._start("timeline", run, done, "Analyse des scènes…")
 
     def refresh_timeline(self) -> None:
-        self.timeline_view.set_project(self._project("timeline"))
+        self.timeline_panel.set_project(self._project("timeline"))
+
+    def _on_timeline_edited(self) -> None:
+        """US4 : la timeline éditée devient celle du projet (sauvegardée avec lui)."""
+        self._timeline = self.timeline_panel.project.timeline
 
     # --- US10 : projet -----------------------------------------------------------
 

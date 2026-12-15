@@ -50,3 +50,43 @@ def auto_timeline(
             if end - start >= MIN_ITEM_DURATION:
                 items.append(TimelineItem(index, start, end))
     return items
+
+
+class TimelineError(Exception):
+    """Opération d'édition impossible (position ou indice invalide)."""
+
+
+def _check_index(timeline: Sequence[TimelineItem], index: int) -> None:
+    if not 0 <= index < len(timeline):
+        raise TimelineError(f"plan {index} inexistant (timeline de {len(timeline)} plans)")
+
+
+def split_at(timeline: Sequence[TimelineItem], position: float) -> list[TimelineItem]:
+    """Coupe le plan qui contient `position` (s, sur la timeline) en deux plans contigus."""
+    for index, (item, start) in enumerate(zip(timeline, offsets(timeline), strict=True)):
+        inside = position - start
+        if 0 < inside < item_duration(item):
+            if inside < MIN_ITEM_DURATION or item_duration(item) - inside < MIN_ITEM_DURATION:
+                raise TimelineError("coupe trop près d'une extrémité du plan")
+            cut = item.start + inside
+            return [
+                *timeline[:index],
+                TimelineItem(item.clip, item.start, cut),
+                TimelineItem(item.clip, cut, item.end),
+                *timeline[index + 1 :],
+            ]
+    raise TimelineError(f"aucun plan à couper à {position:.2f} s")
+
+
+def move_item(timeline: Sequence[TimelineItem], index: int, new_index: int) -> list[TimelineItem]:
+    """Déplace le plan `index` pour qu'il occupe la position `new_index`."""
+    _check_index(timeline, index)
+    _check_index(timeline, new_index)
+    items = list(timeline)
+    items.insert(new_index, items.pop(index))
+    return items
+
+
+def delete_item(timeline: Sequence[TimelineItem], index: int) -> list[TimelineItem]:
+    _check_index(timeline, index)
+    return [*timeline[:index], *timeline[index + 1 :]]

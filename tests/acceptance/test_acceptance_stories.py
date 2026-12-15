@@ -226,3 +226,40 @@ def test_US3_two_videos_are_placed_one_after_the_other(tmp_path: Path) -> None:
     b = make_clip(tmp_path / "b.mp4", "testsrc2=d=3:s=320x180:r=25")
     project = analyze_videos("t", [probe_video(a), probe_video(b)])
     assert [t.clip for t in project.timeline] == [0, 0, 0, 1]
+
+
+# ---------- US4 : édition de la timeline ----------
+def test_US4_cut_move_delete_on_real_analysis_keep_timeline_consistent(tmp_path: Path) -> None:
+    from videia.core.timeline import (
+        TimelineError,
+        delete_item,
+        move_item,
+        offsets,
+        split_at,
+        total_duration,
+    )
+
+    _, project = _analyzed(tmp_path)
+    tl = project.timeline
+    total = total_duration(tl)
+
+    cut = split_at(tl, 1.0)  # dans le plan 0
+    assert len(cut) == 4 and cut[0].end == cut[1].start == pytest.approx(1.0, abs=0.01)
+    assert total_duration(cut) == pytest.approx(total)
+    with pytest.raises(TimelineError):
+        split_at(tl, offsets(tl)[1])  # sur une jonction
+
+    moved = move_item(cut, 3, 0)
+    assert moved[0] == cut[3] and offsets(moved)[1] == pytest.approx(cut[3].end - cut[3].start)
+
+    removed = delete_item(moved, 0)
+    assert total_duration(removed) == pytest.approx(total_duration(moved) - 2.0, abs=0.2)
+
+
+def test_US4_edited_timeline_survives_save_and_reload(tmp_path: Path) -> None:
+    from videia.core.timeline import delete_item, move_item, split_at
+
+    _, project = _analyzed(tmp_path)
+    project.timeline = delete_item(move_item(split_at(project.timeline, 1.0), 3, 0), 1)
+    save_project(project, tmp_path / "p.videia.json")
+    assert load_project(tmp_path / "p.videia.json") == project

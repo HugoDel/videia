@@ -61,3 +61,22 @@ def test_auto_timeline_without_videos_reports_error(qtbot: QtBot, tmp_path: Path
     w = _window(qtbot, tmp_path, [])
     w.build_timeline()
     assert w.errors == ["Importez d'abord des vidéos."]  # type: ignore[attr-defined]
+
+
+def test_edits_in_panel_are_kept_in_the_project_and_saved(qtbot: QtBot, tmp_path: Path) -> None:
+    from videia.core.project import load_project
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    w.timeline_view.set_playhead(2.0)
+    w.timeline_panel.cut_button.click()  # coupe le plan 0-4 en 0-2 et 2-4
+    w.timeline_view.select(2)
+    w.timeline_panel.delete_button.click()  # supprime le plan 4-10
+    assert w._timeline == [TimelineItem(0, 0.0, 2.0), TimelineItem(0, 2.0, 4.0)]
+    target = tmp_path / "p.json"
+    w.save_project_to(target)
+    assert load_project(target).timeline == w._timeline
