@@ -30,13 +30,13 @@ class VideoInfo:
 
 def find_videos(sources: Iterable[Path]) -> list[Path]:
     """Fichiers vidéo (MP4/MOV/MKV) des fichiers et dossiers donnés, sans doublon, triés."""
-    found: dict[Path, None] = {}
+    found: dict[Path, Path] = {}  # chemin résolu -> premier chemin rencontré
     for src in sources:
         candidates = sorted(src.rglob("*")) if src.is_dir() else [src]
         for p in candidates:
             if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS:
-                found[p] = None
-    return sorted(found, key=lambda p: (str(p.parent), p.name.lower()))
+                found.setdefault(p.resolve(), p)
+    return sorted(found.values(), key=lambda p: (str(p.parent), p.name.lower()))
 
 
 def _fps(rate: str) -> float:

@@ -77,11 +77,11 @@ class ImportPanel(QWidget):
         return list(self._videos)
 
     def add_sources(self, sources: Iterable[Path]) -> None:
-        known = {v.path for v in self._videos}
+        known = {v.path.resolve() for v in self._videos}
         self.errors = []
         added = 0
         for path in find_videos(sources):
-            if path in known:
+            if path.resolve() in known:
                 continue
             try:
                 info = self._probe(path)
@@ -89,7 +89,7 @@ class ImportPanel(QWidget):
                 self.errors.append(str(exc))
                 continue
             self._append(info)
-            known.add(path)
+            known.add(path.resolve())
             added += 1
         parts = [f"{len(self._videos)} vidéo(s)"]
         if self.errors:

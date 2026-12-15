@@ -65,3 +65,70 @@ def test_videos_property_and_signal(qtbot: QtBot, tmp_path: Path) -> None:
     with qtbot.waitSignal(panel.videos_changed):
         panel.add_sources([tmp_path])
     assert [v.path.name for v in panel.videos] == ["a.mp4"]
+
+
+def test_buttons_use_file_dialogs(qtbot: QtBot, tmp_path: Path, monkeypatch) -> None:
+    from PySide6.QtWidgets import QFileDialog
+
+    (tmp_path / "a.mp4").touch()
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "b.mov").touch()
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileNames", lambda *a, **k: ([str(tmp_path / "a.mp4")], "")
+    )
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "d"))
+    panel = _panel(qtbot)
+    panel.add_files_button.click()
+    assert [v.path.name for v in panel.videos] == ["a.mp4"]
+    panel.add_folder_button.click()
+    assert [v.path.name for v in panel.videos] == ["a.mp4", "b.mov"]
+
+
+def test_cancelled_dialogs_add_nothing(qtbot: QtBot, monkeypatch) -> None:
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a, **k: ([], ""))
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: "")
+    panel = _panel(qtbot)
+    panel.add_files_button.click()
+    panel.add_folder_button.click()
+    assert panel.table.rowCount() == 0
+
+
+def test_drop_event_imports_dropped_paths(qtbot: QtBot, tmp_path: Path) -> None:
+    from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+
+    (tmp_path / "a.mp4").touch()
+    (tmp_path / "x.txt").touch()
+    panel = _panel(qtbot)
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(tmp_path))])
+    event = QDropEvent(
+        QPointF(5, 5),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    panel.dropEvent(event)
+    assert [v.path.name for v in panel.videos] == ["a.mp4"]
+
+
+def test_status_reports_count_and_errors(qtbot: QtBot, tmp_path: Path) -> None:
+    (tmp_path / "bad.mp4").touch()
+    (tmp_path / "ok.mp4").touch()
+    panel = _panel(qtbot)
+    panel.add_sources([tmp_path])
+    text = panel.status.text()
+    assert "1 vidéo(s)" in text
+    assert "1 erreur(s)" in text
+    assert "bad.mp4" in text
+
+
+def test_no_signal_when_nothing_added(qtbot: QtBot, tmp_path: Path) -> None:
+    (tmp_path / "bad.mp4").touch()
+    panel = _panel(qtbot)
+    with qtbot.assertNotEmitted(panel.videos_changed):
+        panel.add_sources([tmp_path])
+        panel.add_sources([tmp_path / "inexistant"])
