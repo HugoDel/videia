@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Parcours bout en bout : import -> proxy -> scènes -> projet -> rechargement -> export."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.media_factory import make_three_scene_video, requires_ffmpeg
+from videia.core.export import (
+    DEFAULT_PROFILE,
+    PROFILES,
+    NoEncoderError,
+    build_command,
+    encoder_works,
+    list_encoders,
+    pick_encoder,
+)
+from videia.core.media import find_videos, probe_video
+from videia.core.project import Clip, Project, TimelineItem, load_project, save_project
+from videia.core.proxy import ProxyCache
+from videia.core.scenes import detect_scenes
+
+pytestmark = requires_ffmpeg
+
+
+def test_import_proxy_scenes_save_reload_export(tmp_path: Path) -> None:
+    rushs = tmp_path / "projet" / "rushs"
+    rushs.mkdir(parents=True)
+    make_three_scene_video(rushs / "voyage.mp4", size="1280x720", fps=25, seconds=2)
+    (rushs / "notes.txt").write_text("ignoré")
+
+    # 1. import
+    videos = find_videos([rushs.parent])
+    assert [v.name for v in videos] == ["voyage.mp4"]
+    info = probe_video(videos[0])
+
+    # 2. proxy (cache du projet)
+    link = ProxyCache(tmp_path / "projet" / "proxies").generate(info)
+    proxy_info = probe_video(link.proxy)
+    assert (proxy_info.codec, proxy_info.height) == ("dnxhd", 720)
+
+    # 3. scènes détectées sur le proxy, appliquées à l'original (même durée)
+    scenes = detect_scenes(link.proxy)
+    assert len(scenes) == 3
+    assert scenes[-1].end == pytest.approx(info.duration, abs=0.1)
+
+    # 4. projet : un plan par scène, sauvegarde puis rechargement après déplacement du dossier
+    clip = Clip(
+        info.path, info.codec, info.width, info.height, info.fps, info.duration,
+        info.has_audio, link.proxy,
+    )  # fmt: skip
+    project = Project(
+        "voyage", [clip], [TimelineItem(0, s.start, min(s.end, info.duration)) for s in scenes]
+    )
+    save_project(project, tmp_path / "projet" / "voyage.videia.json")
+    moved = tmp_path / "projet-deplace"
+    (tmp_path / "projet").rename(moved)
+    loaded = load_project(moved / "voyage.videia.json")
+    assert len(loaded.timeline) == 3
+    assert loaded.clips[0].path.is_file() and loaded.clips[0].proxy_path.is_file()  # type: ignore[union-attr]
+
+    # 5. export depuis l'ORIGINAL, profil AV1 par défaut
+    profile = PROFILES[DEFAULT_PROFILE]
+    try:
+        encoder = pick_encoder(profile.codec, list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        pytest.skip("aucun encodeur AV1 utilisable")
+    out = tmp_path / "export.mp4"
+    cmd = build_command(profile, loaded.clips[0].export_path, out, encoder)
+    assert cmd[cmd.index("-i") + 1] == str(loaded.clips[0].path)
+    subprocess.run(cmd, check=True, capture_output=True)
+    result = probe_video(out)
+    assert (result.codec, result.height, result.has_audio) == ("av1", 720, True)
+    assert result.duration == pytest.approx(info.duration, abs=0.3)
