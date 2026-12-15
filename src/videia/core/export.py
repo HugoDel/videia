@@ -32,6 +32,10 @@ class NoEncoderError(Exception):
     """Aucun encodeur compatible dans ce build de ffmpeg."""
 
 
+class ExportError(Exception):
+    """ffmpeg a échoué pendant l'export."""
+
+
 @dataclass(frozen=True)
 class ExportProfile:
     key: str
@@ -148,3 +152,31 @@ def build_command(
         "+faststart",
         str(output),
     ]
+
+
+def _run_export(cmd: list[str]) -> None:
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ExportError("ffmpeg a échoué lors de l'export") from exc
+
+
+def export_file(
+    profile: ExportProfile,
+    source: Path,
+    output: Path,
+    *,
+    encoders: set[str] | None = None,
+    works: Callable[[str], bool] | None = None,
+    run: Callable[[list[str]], object] = _run_export,
+    ffmpeg: str = "ffmpeg",
+) -> str:
+    """Exporte `source` (l'original) selon `profile` ; retourne l'encodeur utilisé."""
+    available = list_encoders(ffmpeg) if encoders is None else encoders
+    check = (lambda name: encoder_works(name, ffmpeg)) if works is None else works
+    encoder = pick_encoder(profile.codec, available, check)
+    try:
+        run(build_command(profile, source, output, encoder, ffmpeg))
+    except OSError as exc:
+        raise ExportError("ffmpeg a échoué lors de l'export") from exc
+    return encoder
