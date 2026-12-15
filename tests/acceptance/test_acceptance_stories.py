@@ -179,3 +179,50 @@ def test_US13_h264_export_uses_free_openh264(tmp_path: Path) -> None:
     )
     info = probe_video(out)
     assert (info.codec, info.height, info.has_audio) == ("h264", 720, True)
+
+
+# ---------- US3 : timeline automatique ----------
+def _analyzed(tmp_path: Path, with_proxy: bool = False) -> tuple[Path, Project]:
+    from videia.core.analysis import analyze_videos
+
+    video = make_three_scene_video(tmp_path / "v.mp4")
+    cache = ProxyCache(tmp_path / "cache") if with_proxy else None
+    return video, analyze_videos("t", [probe_video(video)], proxy_cache=cache)
+
+
+def test_US3_each_scene_becomes_a_contiguous_item_covering_the_video(tmp_path: Path) -> None:
+    video, project = _analyzed(tmp_path)
+    info = probe_video(video)
+    tl = project.timeline
+    assert len(tl) == 3
+    assert tl[0].start == 0.0
+    assert all(a.end == b.start for a, b in zip(tl, tl[1:], strict=False))
+    assert tl[-1].end == pytest.approx(info.duration, abs=0.05)
+
+
+def test_US3_scenes_detected_on_proxy_stay_within_the_original_duration(tmp_path: Path) -> None:
+    video, project = _analyzed(tmp_path, with_proxy=True)
+    clip = project.clips[0]
+    assert clip.proxy_path is not None and clip.edit_path == clip.proxy_path
+    assert clip.export_path == video
+    assert len(project.timeline) == 3
+    assert all(t.end <= clip.duration for t in project.timeline)
+
+
+def test_US3_positions_and_total_duration(tmp_path: Path) -> None:
+    from videia.core.timeline import offsets, total_duration
+
+    _, project = _analyzed(tmp_path)
+    pos = offsets(project.timeline)
+    assert pos[0] == 0.0
+    assert pos[1] == pytest.approx(2.0, abs=0.2) and pos[2] == pytest.approx(4.0, abs=0.2)
+    assert total_duration(project.timeline) == pytest.approx(6.0, abs=0.1)
+
+
+def test_US3_two_videos_are_placed_one_after_the_other(tmp_path: Path) -> None:
+    from videia.core.analysis import analyze_videos
+
+    a = make_three_scene_video(tmp_path / "a.mp4")
+    b = make_clip(tmp_path / "b.mp4", "testsrc2=d=3:s=320x180:r=25")
+    project = analyze_videos("t", [probe_video(a), probe_video(b)])
+    assert [t.clip for t in project.timeline] == [0, 0, 0, 1]

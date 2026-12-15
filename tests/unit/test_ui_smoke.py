@@ -15,4 +15,4 @@ def test_main_window_hosts_import_panel(qtbot: QtBot) -> None:
 
     w = MainWindow()
     qtbot.addWidget(w)
-    assert isinstance(w.centralWidget(), ImportPanel)
+    assert isinstance(w.import_panel, ImportPanel)
