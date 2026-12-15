@@ -137,7 +137,7 @@ def test_US13_no_encoder_raises() -> None:
 
 # ---------- US14 : proxy ----------
 def test_US14_proxy_is_720p_dnxhr_same_duration_linked_and_not_regenerated(tmp_path: Path) -> None:
-    src = make_clip(tmp_path / "gopro.mp4", "testsrc2=d=2:s=1920x1080:r=30", vcodec="libx265")
+    src = make_clip(tmp_path / "gopro.mp4", "testsrc2=d=2:s=1920x1080:r=30", vcodec="mpeg4")
     info = probe_video(src)
     cache = ProxyCache(tmp_path / "cache")
     link = cache.generate(info)

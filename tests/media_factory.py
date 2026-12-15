@@ -54,7 +54,7 @@ def make_three_scene_video(
         parts = []
         for i, tpl in enumerate(SCENE_SOURCES):
             p = Path(tmp) / f"part{i}.mp4"
-            make_clip(p, tpl.format(d=seconds, s=size, r=fps), audio=False, vcodec="libx264")
+            make_clip(p, tpl.format(d=seconds, s=size, r=fps), audio=False, vcodec="mpeg4")
             parts.append(p)
         lst = Path(tmp) / "list.txt"
         lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts))
