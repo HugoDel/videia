@@ -6,6 +6,7 @@ Application de bureau Windows 10+ et Ubuntu 22.04+ qui transforme des rushes en 
 ## 2. Périmètre
 **Inclus (MVP)**
 - Import de vidéos (MP4/MOV/MKV, **dont AV1**) et dossiers.
+- **Proxy d'édition** : à l'import, conversion proposée en proxy 720p DNxHR LB (intra-image, décodage CPU léger, utile pour les rushs GoPro H.265 non décodables en matériel) ; l'export final utilise toujours les originaux.
 - Détection de scènes et découpe en clips.
 - Timeline multi-pistes (1 vidéo, 1 titre, 1 musique) : déplacer, couper, supprimer, réordonner.
 - Transitions entre clips (fondu, fondu enchaîné, glissé).
@@ -33,6 +34,7 @@ Application de bureau Windows 10+ et Ubuntu 22.04+ qui transforme des rushes en 
 | US10 | je sauvegarde et rouvre mon projet | Must |
 | US12 | je règle le mixage entre l'audio de la vidéo et la musique | Should |
 | US13 | j'importe de l'AV1 et j'exporte en AV1/H.264 avec un profil prédéfini (WhatsApp, archivage HD…) | Must |
+| US14 | l'appli me propose à l'import de convertir mes rushs en proxy 720p DNxHR LB pour un montage fluide, l'export utilisant les originaux | Should |
 | US11 | l'appli sélectionne automatiquement les meilleurs plans (netteté, mouvement) | Could |
 
 Chaque US aura des critères d'acceptation Given/When/Then dans `docs/stories/`.
@@ -64,6 +66,7 @@ Chaque US aura des critères d'acceptation Given/When/Then dans `docs/stories/`.
 - Projet sous **GPLv3** (fichier `LICENSE`) : toute réutilisation, y compris commerciale, de code distribué doit rester ouverte sous les mêmes termes.
 - Hugo conserve tous les droits via un **CLA** signé par chaque contributeur (`CLA.md`) : il peut ainsi proposer une double licence ou fermer le projet pour vendre un produit. Sans CLA, le code d'un tiers ne pourrait pas être relicencié.
 - Dépendances : permissives (MIT/BSD/Apache) ou LGPL uniquement. **Interdit** : code GPL/AGPL tiers intégré ou lié, car cela bloquerait une version fermée.
+- Proxy : encodeur `dnxhd` natif de FFmpeg (LGPL), conteneur MOV.
 - FFmpeg : build LGPL (sans composants GPL comme x264/x265) ; AV1 via SVT-AV1/libaom (BSD) ou encodeur matériel.
 - PySide6 : LGPL, OK en liaison dynamique.
 
