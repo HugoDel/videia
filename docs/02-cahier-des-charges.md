@@ -60,5 +60,12 @@ Chaque US aura des critères d'acceptation Given/When/Then dans `docs/stories/`.
 - M3 : musique (US8, puis US9).
 - M4 : packaging et stabilisation.
 
-## 7. Évaluation en cours : OpenMontage
-[OpenMontage](https://github.com/openmontageinc/openmontage) (AGPLv3) est évalué par une autre session comme base possible, voire comme remplacement du projet. Le périmètre et la stack ci-dessus restent provisoires dans l'attente de cette évaluation.
+## 7. Licence
+- Projet sous **GPLv3** (fichier `LICENSE`) : toute réutilisation, y compris commerciale, de code distribué doit rester ouverte sous les mêmes termes.
+- Hugo conserve tous les droits via un **CLA** signé par chaque contributeur (`CLA.md`) : il peut ainsi proposer une double licence ou fermer le projet pour vendre un produit. Sans CLA, le code d'un tiers ne pourrait pas être relicencié.
+- Dépendances : permissives (MIT/BSD/Apache) ou LGPL uniquement. **Interdit** : code GPL/AGPL tiers intégré ou lié, car cela bloquerait une version fermée.
+- FFmpeg : build LGPL (sans composants GPL comme x264/x265) ; AV1 via SVT-AV1/libaom (BSD) ou encodeur matériel.
+- PySide6 : LGPL, OK en liaison dynamique.
+
+## 8. Évaluation en cours : OpenMontage
+[OpenMontage](https://github.com/openmontageinc/openmontage) (AGPLv3) est évalué par une autre session comme base possible, voire comme remplacement du projet. Étant AGPLv3, son code ne peut pas être intégré sans soumettre videia à l'AGPLv3 et perdre la double licence : seule une inspiration sans copie de code est compatible avec l'option « produit fermé ». Périmètre et stack restent provisoires.

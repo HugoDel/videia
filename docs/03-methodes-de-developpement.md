@@ -5,6 +5,7 @@
 - **TDD** : rouge → vert → refactor. Aucun code de production sans test qui échoue d'abord. Cœur (`core/`) testé en unitaire ; FFmpeg testé sur de courts fichiers fixtures (quelques secondes) ; UI testée avec `pytest-qt` sur les parcours clés.
 - **Intégration continue** : GitHub Actions sur Windows et Ubuntu à chaque PR : lint (ruff), types (mypy), tests, build. PR rouge = non fusionnable.
 - **Trunk-based léger** : branche `main` protégée, branches courtes `feat/US<N>-…`, PR petites (< 400 lignes), squash merge. Conventional Commits.
+- **Licences** : toute nouvelle dépendance est vérifiée (permissive/LGPL uniquement) et listée dans `docs/dependances.md` ; en-tête SPDX `GPL-3.0-or-later` dans chaque fichier source ; les PR externes exigent le CLA.
 - **Définition de « fini »** : tests verts, critères d'acceptation vérifiés, doc mise à jour, revue passée, CI verte sur les 2 OS.
 
 ## Cycle d'amélioration continue

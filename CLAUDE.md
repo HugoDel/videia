@@ -6,3 +6,4 @@
 - Une tâche = une branche `feat/US<N>-…` = une PR petite. Ne jamais fusionner ni pousser sur `main`.
 - Aucun secret ni clé API dans le dépôt.
 - Hugo préfère : réponses courtes, factuelles, en français ; demander le format de sortie si besoin.
+- Licence : GPLv3 + CLA (Hugo garde tous les droits). Dépendances permissives ou LGPL uniquement ; **ne jamais copier ni intégrer de code GPL/AGPL tiers (dont OpenMontage)**. En-tête `SPDX-License-Identifier: GPL-3.0-or-later` dans chaque fichier source.

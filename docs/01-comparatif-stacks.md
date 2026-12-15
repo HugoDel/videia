@@ -51,4 +51,4 @@ Raisons :
 Architecture : cœur métier sans UI (`core/`) + UI Qt fine (`ui/`). Cela permet de changer d'UI plus tard sans réécrire la logique.
 
 ## Note
-OpenMontage (AGPLv3) est en cours d'évaluation comme base possible, voire comme remplacement du projet ; la recommandation ci-dessus est provisoire. Exigence matérielle : NPU → iGPU → CPU pour l'inférence.
+OpenMontage (AGPLv3) est en cours d'évaluation comme référence ou remplacement du projet. **Son code ne peut pas être intégré** (voir licence ci-dessous) : on peut s'en inspirer (idées, architecture) sans copier de code. S'il remplace le projet, videia s'arrête. Exigence matérielle : NPU → iGPU → CPU.
