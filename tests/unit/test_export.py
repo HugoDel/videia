@@ -82,3 +82,26 @@ def test_build_command_svtav1_extra_args_and_ffmpeg_path():
 def test_build_command_rejects_wrong_encoder():
     with pytest.raises(ValueError):
         build_command(get_profile("whatsapp"), Path("a"), Path("b"), "libsvtav1")
+
+
+def test_build_command_svtav1_has_no_maxrate():
+    # Régression : SVT-AV1 échoue si maxrate == bitrate.
+    cmd = build_command(get_profile("archivage-av1"), Path("a"), Path("b"), "libsvtav1")
+    assert "-maxrate" not in cmd
+    assert "-bufsize" not in cmd
+
+
+def test_build_command_other_encoders_cap_bitrate():
+    cmd = build_command(get_profile("whatsapp"), Path("a"), Path("b"), "h264_qsv")
+    assert cmd[cmd.index("-maxrate") + 1] == "1800k"
+
+
+def test_pick_encoder_skips_listed_but_unusable_encoder():
+    # Régression : h264_qsv/nvenc sont listés par ffmpeg même sans carte compatible.
+    avail = {"h264_qsv", "h264_nvenc", "libopenh264"}
+    assert pick_encoder("h264", avail, works=lambda n: n == "libopenh264") == "libopenh264"
+
+
+def test_pick_encoder_none_usable_raises():
+    with pytest.raises(NoEncoderError):
+        pick_encoder("h264", {"h264_qsv"}, works=lambda n: False)

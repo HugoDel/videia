@@ -8,6 +8,7 @@ ou OpenH264 ; AV1 par SVT-AV1/libaom ou un encodeur matériel.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,11 +71,38 @@ def list_encoders(ffmpeg: str = "ffmpeg") -> set[str]:
     return parse_encoders(out)
 
 
-def pick_encoder(codec: str, available: set[str]) -> str:
+def encoder_works(encoder: str, ffmpeg: str = "ffmpeg") -> bool:
+    """Vrai si l'encodeur s'ouvre réellement (un encodeur matériel peut être listé sans carte)."""
+    cmd = [
+        ffmpeg,
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=256x144:r=10:d=0.5",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        encoder,
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def pick_encoder(
+    codec: str, available: set[str], works: Callable[[str], bool] | None = None
+) -> str:
+    """Premier encodeur préféré listé par ffmpeg et, si `works`, réellement utilisable."""
     for name in ENCODER_PREFERENCE[codec]:
-        if name in available:
+        if name in available and (works is None or works(name)):
             return name
-    raise NoEncoderError(f"aucun encodeur {codec} disponible dans ce build de ffmpeg")
+    raise NoEncoderError(f"aucun encodeur {codec} utilisable dans ce build de ffmpeg")
 
 
 def build_command(
@@ -87,6 +115,12 @@ def build_command(
     if encoder not in ENCODER_PREFERENCE[profile.codec]:
         raise ValueError(f"encodeur {encoder} incompatible avec le codec {profile.codec}")
     vbitrate = f"{profile.video_kbps}k"
+    # SVT-AV1 refuse maxrate == bitrate (« Max Bitrate must be greater than Target Bitrate »).
+    rate_limits = (
+        ()
+        if encoder == "libsvtav1"
+        else ("-maxrate", vbitrate, "-bufsize", f"{profile.video_kbps * 2}k")
+    )
     return [
         ffmpeg,
         "-hide_banner",
@@ -99,10 +133,7 @@ def build_command(
         encoder,
         "-b:v",
         vbitrate,
-        "-maxrate",
-        vbitrate,
-        "-bufsize",
-        f"{profile.video_kbps * 2}k",
+        *rate_limits,
         *ENCODER_EXTRA_ARGS.get(encoder, ()),
         "-pix_fmt",
         "yuv420p",
