@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Projet (US10) : modèle et sauvegarde/chargement JSON.
+
+Chaque clip garde le lien vers l'original et, s'il existe, vers son proxy (US14) :
+le montage utilise `edit_path`, l'export utilise `export_path` (toujours l'original).
+Les chemins sont stockés relatifs au fichier projet quand c'est possible (POSIX).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+FORMAT_VERSION = 1
+
+
+class ProjectError(Exception):
+    """Fichier projet absent, illisible, invalide ou d'une version non gérée."""
+
+
+@dataclass
+class Clip:
+    path: Path
+    codec: str
+    width: int
+    height: int
+    fps: float
+    duration: float
+    has_audio: bool
+    proxy_path: Path | None = None
+
+    @property
+    def edit_path(self) -> Path:
+        """Fichier utilisé pour le montage : proxy s'il existe, sinon original."""
+        return self.proxy_path or self.path
+
+    @property
+    def export_path(self) -> Path:
+        """Fichier utilisé pour l'export : toujours l'original."""
+        return self.path
+
+
+@dataclass
+class TimelineItem:
+    clip: int  # index dans Project.clips
+    start: float  # secondes, dans le clip source
+    end: float
+
+
+@dataclass
+class Project:
+    name: str
+    clips: list[Clip] = field(default_factory=list)
+    timeline: list[TimelineItem] = field(default_factory=list)
+
+
+def _to_str(path: Path, base: Path) -> str:
+    try:
+        return PurePosixPath(Path(os.path.relpath(path, base))).as_posix()
+    except ValueError:  # autre lecteur sous Windows
+        return path.as_posix()
+
+
+def _from_str(value: str, base: Path) -> Path:
+    p = Path(value)
+    return p if p.is_absolute() else (base / p).resolve()
+
+
+def save_project(project: Project, file: Path) -> None:
+    base = file.resolve().parent
+    data: dict[str, Any] = {
+        "version": FORMAT_VERSION,
+        "name": project.name,
+        "clips": [
+            {
+                "path": _to_str(c.path.resolve(), base),
+                "proxy_path": _to_str(c.proxy_path.resolve(), base) if c.proxy_path else None,
+                "codec": c.codec,
+                "width": c.width,
+                "height": c.height,
+                "fps": c.fps,
+                "duration": c.duration,
+                "has_audio": c.has_audio,
+            }
+            for c in project.clips
+        ],
+        "timeline": [{"clip": t.clip, "start": t.start, "end": t.end} for t in project.timeline],
+    }
+    file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def load_project(file: Path) -> Project:
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ProjectError(f"Projet illisible : {file} ({e})") from e
+    if not isinstance(data, dict) or data.get("version") != FORMAT_VERSION:
+        raise ProjectError(f"Projet : version non gérée ({file})")
+    base = file.resolve().parent
+    try:
+        clips = [
+            Clip(
+                path=_from_str(c["path"], base),
+                proxy_path=_from_str(c["proxy_path"], base) if c.get("proxy_path") else None,
+                codec=c["codec"],
+                width=int(c["width"]),
+                height=int(c["height"]),
+                fps=float(c["fps"]),
+                duration=float(c["duration"]),
+                has_audio=bool(c["has_audio"]),
+            )
+            for c in data["clips"]
+        ]
+        timeline = [
+            TimelineItem(int(t["clip"]), float(t["start"]), float(t["end"]))
+            for t in data["timeline"]
+        ]
+        name = str(data["name"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise ProjectError(f"Projet invalide : {file} ({e!r})") from e
+    if any(not 0 <= t.clip < len(clips) for t in timeline):
+        raise ProjectError(f"Projet invalide : plan référençant un clip inexistant ({file})")
+    return Project(name=name, clips=clips, timeline=timeline)
