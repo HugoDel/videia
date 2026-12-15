@@ -3,8 +3,9 @@
 ## Principes
 - **User stories** : une story = une unité de livraison, avec critères d'acceptation Given/When/Then, dans `docs/stories/US<N>.md`.
 - **TDD** : rouge → vert → refactor. Aucun code de production sans test qui échoue d'abord. Cœur (`core/`) testé en unitaire ; FFmpeg testé sur de courts fichiers fixtures (quelques secondes) ; UI testée avec `pytest-qt` sur les parcours clés.
+- **Tests d'acceptation et d'intégration (obligatoires)** : chaque critère Given/When/Then d'une US a un test dans `tests/acceptance/`, exécuté sur de vrais médias générés par ffmpeg (pas de mock de ffmpeg). Le parcours bout en bout `tests/integration/test_pipeline_e2e.py` (import → proxy → scènes → projet → rechargement → export) est étendu à chaque US. Ils tournent en CI sur Ubuntu et Windows ; en CI, un ffmpeg absent fait échouer au lieu d'ignorer. Les tests unitaires restent le premier niveau (TDD) mais ne valident pas une US seuls.
 - **Intégration continue** : GitHub Actions sur Windows et Ubuntu à chaque PR : lint (ruff), types (mypy), tests, build. PR rouge = non fusionnable.
-- **Trunk-based léger** : branche `main` protégée, branches courtes `feat/US<N>-…`, PR petites (< 400 lignes), squash merge. Conventional Commits.
+- **Trunk-based léger** : branche `main` protégée (les PR non encore validées s'intègrent d'abord dans la branche `dev`), branches courtes `feat/US<N>-…`, PR petites (< 400 lignes), squash merge. Conventional Commits.
 - **Licences** : toute nouvelle dépendance est vérifiée (permissive/LGPL uniquement) et listée dans `docs/dependances.md` ; en-tête SPDX `GPL-3.0-or-later` dans chaque fichier source ; les PR externes exigent le CLA.
 - **Définition de « fini »** : tests verts, critères d'acceptation vérifiés, doc mise à jour, revue passée, CI verte sur les 2 OS.
 

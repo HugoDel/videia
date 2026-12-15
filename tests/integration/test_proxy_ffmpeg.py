@@ -33,7 +33,7 @@ def test_generate_real_proxy(tmp_path: Path) -> None:
     assert cache.generate(info).proxy.stat().st_mtime_ns == mtime  # non régénéré
 
 
-def _make(path: Path, size: str, fps: int, audio: bool, codec: str = "libx264") -> None:
+def _make(path: Path, size: str, fps: int, audio: bool, codec: str = "mpeg4") -> None:
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=d=2:s={size}:r={fps}"]
     if audio:
         cmd += ["-f", "lavfi", "-i", "sine=d=2"]
