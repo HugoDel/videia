@@ -163,3 +163,23 @@ def test_malformed_clips_raise_project_error(tmp_path: Path, clips: str) -> None
 def test_directory_instead_of_file(tmp_path: Path) -> None:
     with pytest.raises(ProjectError):
         load_project(tmp_path)
+
+
+def test_transition_roundtrip_and_legacy_default(tmp_path: Path) -> None:
+    import json
+
+    from videia.core.transitions import Transition
+
+    project = _project(tmp_path)
+    project.transition = Transition("fadeblack", 1.2)
+    file = tmp_path / "p.json"
+    save_project(project, file)
+    assert load_project(file).transition == Transition("fadeblack", 1.2)
+    data = json.loads(file.read_text(encoding="utf-8"))
+    del data["transition"]
+    file.write_text(json.dumps(data), encoding="utf-8")
+    assert load_project(file).transition == Transition("none")
+    data["transition"] = {"kind": "spirale"}
+    file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ProjectError):
+        load_project(file)

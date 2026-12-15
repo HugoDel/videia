@@ -31,11 +31,13 @@ from videia.core.project import (
 from videia.core.proxy import ProxyCache, ProxyLink, ProxyPlan, plan_proxies
 from videia.core.render import render_project
 from videia.core.scenes import Scene, detect_scenes
+from videia.core.transitions import KINDS, Transition
 from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
 from videia.ui.proxy_dialog import ProxyOfferDialog
 from videia.ui.scenes_panel import ScenesPanel
 from videia.ui.timeline_panel import TimelinePanel
+from videia.ui.transition_dialog import TransitionDialog
 from videia.ui.workers import ProgressCallback, Worker
 
 PROJECT_FILTER = "Projet videia (*.json)"
@@ -71,6 +73,7 @@ class MainWindow(QMainWindow):
         self.scenes: dict[Path, list[Scene]] = {}
         self.project_file: Path | None = None
         self._timeline: list[TimelineItem] = []  # plans de timeline conservés tels quels (US3-5)
+        self.transition = Transition()  # US6 : appliquée entre tous les plans
         self._workers: list[Worker] = []
 
         self.import_panel = ImportPanel(probe=probe)
@@ -118,6 +121,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("Détecter les &scènes", self.detect_scenes))
         edit_menu.addAction(self._action("Créer les &proxies…", self._on_videos_changed))
         edit_menu.addAction(self._action("Créer la &timeline automatique", self.build_timeline))
+        edit_menu.addAction(self._action("&Transition…", self._choose_transition))
 
     # --- erreurs / tâches --------------------------------------------------------
 
@@ -239,7 +243,21 @@ class MainWindow(QMainWindow):
     def _project(self, name: str) -> Project:
         project = project_from_videos(name, self.import_panel.videos, self.proxies)
         project.timeline = self._timeline
+        project.transition = self.transition
         return project
+
+    # --- US6 : transitions -------------------------------------------------------
+
+    def set_transition(self, transition: Transition) -> None:
+        self.transition = transition
+        label = KINDS[transition.kind][0]
+        suffix = f" ({transition.duration:g} s)" if transition.active else ""
+        self.statusBar().showMessage(f"Transition : {label}{suffix}")
+
+    def _choose_transition(self) -> None:
+        dialog = TransitionDialog(self.transition, self)
+        if dialog.exec() == TransitionDialog.DialogCode.Accepted:
+            self.set_transition(dialog.selected())
 
     def save_project_to(self, file: Path) -> None:
         try:
@@ -263,6 +281,7 @@ class MainWindow(QMainWindow):
         self.scenes = {}
         self.scenes_panel.show_scenes({})
         self._timeline = project.timeline
+        self.transition = project.transition
         self.refresh_timeline()
         for original, proxy in proxies.items():
             self._set_proxy(original, proxy)

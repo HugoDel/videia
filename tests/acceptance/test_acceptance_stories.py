@@ -341,3 +341,97 @@ def test_US5_empty_timeline_or_ffmpeg_failure_raises_and_leaves_no_file(tmp_path
     with pytest.raises(ExportError):
         render_project(Project("t", [clip], [TimelineItem(0, 0.0, 1.0)]), "archivage-av1", out)
     assert list(tmp_path.glob("out*")) == []
+
+
+# ---------- US6 : transitions ----------
+def _three_clips_project(tmp_path: Path, kind: str, *, audio: bool = True) -> Project:
+    from videia.core.transitions import Transition
+
+    clips = []
+    for i, src in enumerate(("testsrc2=d=3:s=320x240:r=25", "color=c=green:s=320x240:r=25:d=3")):
+        info = probe_video(make_clip(tmp_path / f"c{i}.mp4", src, audio=audio or i == 0))
+        clips.append(Clip(info.path, info.codec, info.width, info.height, info.fps,
+                          info.duration, info.has_audio))  # fmt: skip
+    timeline = [TimelineItem(0, 0.0, 3.0), TimelineItem(1, 0.0, 3.0), TimelineItem(0, 1.0, 3.0)]
+    return Project("t", clips, timeline, Transition(kind, 0.5))
+
+
+@pytest.mark.parametrize("kind", ["fade", "fadeblack", "wipe", "slide"])
+def test_US6_each_transition_gives_duration_minus_overlaps_and_audio(
+    tmp_path: Path, kind: str
+) -> None:
+    from videia.core.render import render_project
+    from videia.core.transitions import output_duration
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, kind)
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    info = probe_video(out)
+    expected = output_duration(project.timeline, project.transition)
+    assert expected == pytest.approx(7.0)  # 3+3+2 - 2*0.5
+    assert info.duration == pytest.approx(expected, abs=0.3)
+    assert info.has_audio
+
+
+def test_US6_none_equals_hard_cut(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "none")
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    assert probe_video(out).duration == pytest.approx(8.0, abs=0.3)
+
+
+def test_US6_crossfade_really_blends_frames(tmp_path: Path) -> None:
+    """Au milieu du fondu entre mire et vert uni, l'image n'est ni la mire ni le vert pur."""
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "fade")
+    project.transition = type(project.transition)("fade", 1.0)
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+
+    def pixel(t: float) -> tuple[int, int, int]:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1", "-vf",
+             "crop=40:40:140:100,scale=1:1,format=rgb24", "-f", "rawvideo", "-"],
+            check=True, capture_output=True,
+        ).stdout  # fmt: skip
+        return raw[0], raw[1], raw[2]
+
+    pure_green = pixel(3.5)  # après le fondu 1->2 (2.0 s à 3.0 s)
+    assert pure_green[1] > pure_green[0] + 60
+    mid = pixel(2.5)
+    before = pixel(1.0)
+    assert mid != before and mid != pure_green
+
+
+def test_US6_short_item_is_not_swallowed(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+    from videia.core.transitions import Transition
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "fade")
+    project.timeline = [
+        TimelineItem(0, 0.0, 2.0),
+        TimelineItem(1, 0.0, 0.6),
+        TimelineItem(0, 1.0, 3.0),
+    ]
+    project.transition = Transition("fade", 1.0)
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    assert probe_video(out).duration == pytest.approx(4.0, abs=0.35)  # 2+0.6+2 - 0.3 - 0.3
+
+
+def test_US6_mixed_audio_and_sizes_export_succeeds(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "slide", audio=False)  # clip 1 sans audio
+    out = render_project(project, "archivage-av1", tmp_path / "out.mp4")
+    assert probe_video(out).has_audio
+
+
+def test_US6_transition_survives_save_and_reload(tmp_path: Path) -> None:
+    project = _three_clips_project(tmp_path, "wipe")
+    save_project(project, tmp_path / "p.json")
+    assert load_project(tmp_path / "p.json").transition == project.transition
