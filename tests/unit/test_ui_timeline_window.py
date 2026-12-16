@@ -3,6 +3,7 @@
 
 from pathlib import Path
 
+import pytest
 from pytestqt.qtbot import QtBot
 
 from videia.core.media import VideoInfo
@@ -253,3 +254,77 @@ def test_find_places_only_calls_geocoder_when_asked_and_keeps_manual_places(
         w.find_places()
     assert calls == [(45.76, 4.84)]  # seulement b
     assert w.places[a.resolve()] == "Chez moi" and w.places[b.resolve()] == "Lyon, France"
+
+
+def test_music_dialog_search_download_volume_remove(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from videia.core.music import Music, MusicError, MusicTrack
+    from videia.ui.music_dialog import MusicDialog
+
+    tracks = [MusicTrack("1", "Calme", "Zoé", 125, "https://x/1.mp3", "https://cc/by", "Jamendo")]
+
+    class Fake:
+        def search(self, query: str, limit: int = 20) -> list[MusicTrack]:
+            return tracks if query == "calme" else []
+
+    def make(client_id: str) -> Fake:
+        if not client_id:
+            raise MusicError("identifiant d'API Jamendo manquant")
+        return Fake()
+
+    song = tmp_path / "s.mp3"
+    song.write_bytes(b"x")
+    d = MusicDialog(
+        None, lambda t: Music(song, 0.35, t.title, t.artist, t.license_url, "Jamendo"), make
+    )
+    qtbot.addWidget(d)
+    d.client_id.setText("")
+    d.query.setText("calme")
+    d.search()  # sans identifiant : message, pas de recherche
+    assert "identifiant" in d.status.text() and d.results.count() == 0
+    d.client_id.setText("cid")
+    d.search()
+    qtbot.waitUntil(lambda: d.results.count() == 1, timeout=5000)
+    assert "Calme — Zoé (2:05)" == d.results.item(0).text()
+    d.use_selected()  # rien de sélectionné
+    d.results.setCurrentRow(0)
+    d.volume.setValue(0.6)
+    d.use_selected()
+    qtbot.waitUntil(lambda: d.music is not None, timeout=5000)
+    assert d.music is not None and d.music.volume == 0.6 and "Zoé" in d.status.text()
+    d.volume.setValue(0.8)
+    assert d.music.volume == 0.8
+    d.remove()
+    assert d.music is None and not d.remove_button.isEnabled()
+    bad = tmp_path / "x.txt"
+    bad.write_text("x")
+    monkeypatch.setattr("videia.ui.music_dialog.QMessageBox.warning", lambda *a, **k: None)
+    d.set_local_file(bad)
+    assert d.music is None and "Erreur" in d.status.text()
+    d.set_local_file(song)
+    assert d.music is not None and d.music.path == song
+
+
+def test_music_saved_reloaded_and_used_by_export(qtbot: QtBot, tmp_path: Path) -> None:
+    from videia.core.music import Music
+    from videia.core.project import Project
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    song = tmp_path / "s.mp3"
+    song.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    w.set_music(Music(song, 0.4, "T", "A", "https://cc", "Jamendo"))
+    w.save_project_to(tmp_path / "p.json")
+    w2 = _window(qtbot, tmp_path, [])
+    w2.open_project_from(tmp_path / "p.json")
+    assert w2.music == w.music
+    seen: list[Project] = []
+    w2._render = lambda project, key, out: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
+    with qtbot.waitSignal(w2.task_done, timeout=5000):
+        w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
+    assert seen[0].music == w.music

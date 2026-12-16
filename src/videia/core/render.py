@@ -21,7 +21,7 @@ from videia.core.export import (
 from videia.core.project import Project
 from videia.core.timeline import item_duration
 from videia.core.titles import TitleError, drawtext_filters, find_font, title_items, title_lines
-from videia.core.transitions import overlaps
+from videia.core.transitions import output_duration, overlaps
 
 AUDIO_RATE = 48_000
 DEFAULT_FPS = 25.0
@@ -73,6 +73,20 @@ def _transition_chain(project: Project) -> list[str]:
         chains.append(f"[{a_in}][a{i}]acrossfade=d={d:.6f}[{a_out}]")
         accumulated += item_duration(timeline[i]) - d
     return chains
+
+
+def _music_chain(project: Project, index: int) -> list[str]:
+    """Musique de fond : bouclée, coupée à la durée de la vidéo, estompée, mixée au son (US8)."""
+    music = project.music
+    assert music is not None
+    total = output_duration(project.timeline, project.transition)
+    fade = min(2.0, total / 4)
+    return [
+        f"[{index}:a:0]aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,"
+        f"atrim=duration={total:.6f},asetpts=PTS-STARTPTS,volume={music.volume:g},"
+        f"afade=t=in:d={min(0.5, fade):.3f},afade=t=out:st={total - fade:.6f}:d={fade:.6f}[m]",
+        "[a][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+    ]
 
 
 def build_render_command(
@@ -128,6 +142,11 @@ def build_render_command(
     else:
         pairs = "".join(f"[v{i}][a{i}]" for i in range(n_items))
         chains.append(f"{pairs}concat=n={n_items}:v=1:a=1[v][a]")
+    audio_out = "a"
+    if project.music is not None:
+        inputs += ["-stream_loop", "-1", "-i", str(project.music.path)]
+        chains += _music_chain(project, n_inputs)
+        audio_out = "aout"
     return [
         ffmpeg,
         "-hide_banner",
@@ -139,7 +158,7 @@ def build_render_command(
         "-map",
         "[v]",
         "-map",
-        "[a]",
+        f"[{audio_out}]",
         *encoding_args(profile, encoder),
         str(output),
     ]

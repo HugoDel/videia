@@ -21,3 +21,10 @@ Prérequis : une timeline (de préférence avec une vidéo de téléphone/GoPro 
 2. *Fichier > Exporter…* puis lire le MP4 : le titre « lieu · date » apparaît au début de chaque séquence pendant la durée choisie, avec un fondu.
 3. Avec un clip géolocalisé : *Montage > Chercher les lieux (Internet)…* → message d'avertissement (les coordonnées partent vers OpenStreetMap) → le lieu se remplit dans la fenêtre Titres.
 4. Enregistrer, relancer, rouvrir : titres, placement et lieux sont retrouvés.
+
+## Musique (US8)
+Prérequis : une timeline ; pour la recherche en ligne, un identifiant d'API Jamendo gratuit (developer.jamendo.com), à saisir dans la fenêtre (ou variable `VIDEIA_JAMENDO_CLIENT_ID`).
+1. *Montage > Musique…* → *Fichier local…* : choisir un MP3. Régler le volume (0,35 par défaut) → Fermer.
+2. *Fichier > Exporter…* : la musique est audible sous le son des vidéos, boucle si elle est plus courte, s'estompe à la fin.
+3. Même fenêtre : saisir l'identifiant, un mot-clé (« calme ») → *Rechercher* → choisir une piste → *Utiliser la piste choisie* : la ligne de crédit (titre, artiste, licence) s'affiche, à copier dans la description de la vidéo.
+4. *Retirer la musique* puis exporter : plus de musique. Enregistrer/rouvrir le projet : la musique et son volume sont conservés.

@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from videia.core.media import VideoInfo
+from videia.core.music import Music, MusicError
 from videia.core.titles import TitleError, TitleStyle
 from videia.core.transitions import Transition, TransitionError
 
@@ -65,6 +66,7 @@ class Project:
     timeline: list[TimelineItem] = field(default_factory=list)
     transition: Transition = field(default_factory=Transition)
     titles: TitleStyle | None = None  # US7 : None = pas de titres
+    music: Music | None = None  # US8 : musique de fond
 
 
 def _to_str(path: Path, base: Path) -> str:
@@ -103,6 +105,18 @@ def save_project(project: Project, file: Path) -> None:
         ],
         "timeline": [{"clip": t.clip, "start": t.start, "end": t.end} for t in project.timeline],
         "transition": {"kind": project.transition.kind, "duration": project.transition.duration},
+        "music": (
+            None
+            if project.music is None
+            else {
+                "path": _to_str(project.music.path.resolve(), base),
+                "volume": project.music.volume,
+                "title": project.music.title,
+                "artist": project.music.artist,
+                "license_url": project.music.license_url,
+                "source": project.music.source,
+            }
+        ),
         "titles": (
             None
             if project.titles is None
@@ -153,6 +167,19 @@ def load_project(file: Path) -> Project:
         transition = Transition(
             str(raw.get("kind", "none")), float(raw.get("duration", Transition().duration))
         )
+        raw_music = data.get("music")
+        music = (
+            None
+            if not raw_music
+            else Music(
+                _from_str(raw_music["path"], base),
+                float(raw_music.get("volume", 0.35)),
+                str(raw_music.get("title", "")),
+                str(raw_music.get("artist", "")),
+                str(raw_music.get("license_url", "")),
+                str(raw_music.get("source", "")),
+            )
+        )
         raw_titles = data.get("titles")
         titles = (
             None
@@ -163,14 +190,24 @@ def load_project(file: Path) -> Project:
                 float(raw_titles.get("duration", 3.0)),
             )
         )
-    except (KeyError, TypeError, ValueError, AttributeError, TransitionError, TitleError) as e:
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        TransitionError,
+        TitleError,
+        MusicError,
+    ) as e:
         raise ProjectError(f"Projet invalide : {file} ({e!r})") from e
     if any(not 0 <= t.clip < len(clips) for t in timeline):
         raise ProjectError(f"Projet invalide : plan référençant un clip inexistant ({file})")
     for t in timeline:
         if not 0 <= t.start < t.end <= clips[t.clip].duration + 0.01:
             raise ProjectError(f"Projet invalide : plage {t.start}-{t.end} hors du clip ({file})")
-    return Project(name=name, clips=clips, timeline=timeline, transition=transition, titles=titles)
+    return Project(
+        name=name, clips=clips, timeline=timeline, transition=transition, titles=titles, music=music
+    )
 
 
 def project_from_videos(
