@@ -437,3 +437,56 @@ def test_keep_best_without_timeline_shows_error(qtbot: QtBot, tmp_path: Path) ->
     w = _window(qtbot, tmp_path, [])
     w._choose_best()
     assert w.errors and "timeline" in w.errors[0]  # type: ignore[attr-defined]
+
+
+def test_music_dialog_generates_with_fake_service_and_reports_errors(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    from videia.core.music import MusicError
+    from videia.core.music_ai import GeneratedAudio, GenerationRequest
+    from videia.ui.music_dialog import MusicDialog
+
+    class Service:
+        name = "Faux"
+
+        def generate(self, request: GenerationRequest, progress: object = None) -> GeneratedAudio:
+            return GeneratedAudio(b"ID3x", ".mp3", "Titre IA")
+
+    def make(key: str) -> Service:
+        if not key:
+            raise MusicError("clé d'API manquante")
+        return Service()
+
+    d = MusicDialog(
+        None,
+        lambda t: None,  # type: ignore[arg-type,return-value]
+        make_generator=make,
+        generate_dir=tmp_path / "ia",
+        suggestion=GenerationRequest("Musique douce", 42.0),
+    )
+    qtbot.addWidget(d)
+    assert d.ai_prompt.text() == "Musique douce"
+    d.generate()  # pas de clé : erreur, aucun fichier
+    assert "clé" in d.status.text() and d.music is None
+    d.ai_key.setText("k")
+    d.ai_prompt.setText("")
+    d.generate()  # description vide
+    assert "décrivez" in d.status.text() and d.music is None
+    d.ai_prompt.setText("Piano calme")
+    d.volume.setValue(0.5)
+    d.generate()
+    qtbot.waitUntil(lambda: d.music is not None, timeout=5000)
+    assert d.music is not None and d.music.volume == 0.5 and "IA" in d.status.text()
+    assert d.music.path.parent == tmp_path / "ia"
+    assert d.ai_button.isEnabled()
+
+
+def test_music_dialog_default_generator_is_not_configured(qtbot: QtBot, tmp_path: Path) -> None:
+    from videia.ui.music_dialog import MusicDialog
+
+    d = MusicDialog(None, lambda t: None, generate_dir=tmp_path)  # type: ignore[arg-type,return-value]
+    qtbot.addWidget(d)
+    d.ai_prompt.setText("calme")
+    d.ai_key.setText("k")
+    d.generate()
+    assert "aucun service" in d.status.text()

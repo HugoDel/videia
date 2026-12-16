@@ -52,3 +52,6 @@ Prérequis : une timeline automatique de plusieurs plans.
 1. *Montage > Garder les meilleurs plans…* → 50 % → OK : barre de progression, puis les plans flous ou figés disparaissent de la frise (message « N plan(s) gardé(s) »).
 2. *Annuler* (Ctrl+Z ou bouton) : la timeline d'avant revient.
 3. Exporter : seuls les plans gardés sont dans la vidéo.
+
+## Musique par IA (US9)
+Le flux est prêt mais **aucun service n'est encore branché** : *Montage > Musique…* → « Générer par IA » affiche « aucun service de génération n'est encore branché ». À valider : choix du fournisseur (Suno n'a pas d'API publique officielle à ma connaissance) et clé d'API.

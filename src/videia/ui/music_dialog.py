@@ -34,6 +34,12 @@ from videia.core.music import (
     MusicTrack,
     local_music,
 )
+from videia.core.music_ai import (
+    GenerationRequest,
+    MusicGenerator,
+    generate_music,
+    not_configured,
+)
 from videia.ui.workers import Worker
 
 CLIENT_ID_ENV = "VIDEIA_JAMENDO_CLIENT_ID"
@@ -46,6 +52,10 @@ class MusicDialog(QDialog):
         download: Callable[[MusicTrack], Music],
         make_provider: Callable[[str], MusicProvider] = JamendoProvider,
         parent: QWidget | None = None,
+        *,
+        make_generator: Callable[[str], MusicGenerator] = not_configured,
+        generate_dir: Path | None = None,
+        suggestion: GenerationRequest | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Musique de fond")
@@ -53,6 +63,9 @@ class MusicDialog(QDialog):
         self._download = download
         self._make_provider = make_provider
         self._tracks: list[MusicTrack] = []
+        self._make_generator = make_generator
+        self._generate_dir = generate_dir or Path.home() / ".cache" / "videia" / "musique"
+        self._duration = suggestion.duration if suggestion else 60.0
         self._worker: Worker | None = None
 
         self.client_id = QLineEdit(os.environ.get(CLIENT_ID_ENV, ""))
@@ -69,6 +82,13 @@ class MusicDialog(QDialog):
         self.volume.setRange(0.0, 2.0)
         self.volume.setSingleStep(0.05)
         self.volume.setValue(current.volume if current else DEFAULT_VOLUME)
+        self.ai_prompt = QLineEdit(suggestion.prompt if suggestion else "")
+        self.ai_prompt.setPlaceholderText("Décrivez la musique : ambiance, instruments…")
+        self.ai_key = QLineEdit()
+        self.ai_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ai_key.setPlaceholderText("Clé d'API du service de génération")
+        self.ai_button = QPushButton("Générer par IA")
+        self.ai_button.clicked.connect(self.generate)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setOpenExternalLinks(True)
@@ -96,6 +116,10 @@ class MusicDialog(QDialog):
         layout.addLayout(search_row)
         layout.addWidget(self.results)
         layout.addLayout(action_row)
+        layout.addWidget(QLabel("Ou générer une musique par IA :"))
+        layout.addWidget(self.ai_prompt)
+        layout.addWidget(self.ai_key)
+        layout.addWidget(self.ai_button)
         layout.addWidget(self.status)
         layout.addWidget(buttons)
         self._refresh_status()
@@ -116,11 +140,11 @@ class MusicDialog(QDialog):
 
     def _busy(self, text: str) -> None:
         self.status.setText(text)
-        for b in (self.search_button, self.use_button, self.file_button):
+        for b in (self.search_button, self.use_button, self.file_button, self.ai_button):
             b.setEnabled(False)
 
     def _idle(self) -> None:
-        for b in (self.search_button, self.use_button, self.file_button):
+        for b in (self.search_button, self.use_button, self.file_button, self.ai_button):
             b.setEnabled(True)
         self._worker = None
 
@@ -170,6 +194,23 @@ class MusicDialog(QDialog):
         worker.failed.connect(self._fail)
         self._worker = worker
         self._busy("Téléchargement…")
+        worker.start()
+
+    # --- génération par IA ------------------------------------------------------------
+
+    def generate(self) -> None:
+        try:
+            request = GenerationRequest(self.ai_prompt.text(), self._duration)
+            generator = self._make_generator(self.ai_key.text())
+        except MusicError as exc:
+            self.status.setText(f"Erreur : {exc}")  # aucun appel réseau
+            return
+        directory = self._generate_dir
+        worker = Worker(lambda progress: generate_music(generator, request, directory, progress))
+        worker.done.connect(self._on_downloaded)
+        worker.failed.connect(self._fail)
+        self._worker = worker
+        self._busy("Génération de la musique (cela peut prendre une minute)…")
         worker.start()
 
     def _on_downloaded(self, result: object) -> None:
