@@ -43,3 +43,6 @@ Prérequis : une timeline (proxies recommandés : lecture plus fluide).
 1. Le panneau « Aperçu » (à droite) affiche la vidéo ; cliquer sur la frise place l'image à cet endroit.
 2. *▶ Lecture* : les plans se lisent à la suite, la tête rouge de la frise suit ; *⏸ Pause* arrête. Après une coupe/suppression/déplacement, l'aperçu suit la timeline éditée.
 3. Limite connue : transitions, titres et musique ne sont visibles/audibles qu'à l'export.
+
+## Glisser-déposer des plans
+Dans la frise : maintenir le clic sur un plan, le glisser à gauche ou à droite (un trait jaune montre la destination), relâcher : le plan prend sa nouvelle place. *Annuler* (Ctrl+Z) rétablit l'ordre ; un simple clic sélectionne toujours le plan et déplace la tête de lecture.

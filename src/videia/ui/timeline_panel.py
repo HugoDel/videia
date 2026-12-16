@@ -32,6 +32,7 @@ class TimelinePanel(QWidget):
         self.delete_button.clicked.connect(self.delete_selected)
         self.undo_button.clicked.connect(self.undo)
         self.view.selection_changed.connect(lambda _i: self._update_buttons())
+        self.view.item_moved.connect(self.move_item_to)
         QShortcut(QKeySequence(Qt.Key.Key_Delete), self, self.delete_selected)
         QShortcut(QKeySequence.StandardKey.Undo, self, self.undo)
 
@@ -85,6 +86,15 @@ class TimelinePanel(QWidget):
             self.error.emit(str(exc))
             return
         self._apply(new, sel + delta)
+
+    def move_item_to(self, index: int, new_index: int) -> None:
+        """Glisser-déposer d'un plan (même opération que les boutons, donc annulable)."""
+        try:
+            new = move_item(self.project.timeline, index, new_index)
+        except TimelineError as exc:
+            self.error.emit(str(exc))
+            return
+        self._apply(new, new_index)
 
     def delete_selected(self) -> None:
         sel = self.view.selected
