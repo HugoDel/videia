@@ -87,6 +87,10 @@ class TimelinePanel(QWidget):
             return
         self._apply(new, sel + delta)
 
+    def replace_timeline(self, new_timeline: list[TimelineItem]) -> None:
+        """Remplace la timeline (ex. sélection des meilleurs plans) ; annulable."""
+        self._apply(new_timeline, min(max(self.view.selected, 0), len(new_timeline) - 1))
+
     def move_item_to(self, index: int, new_index: int) -> None:
         """Glisser-déposer d'un plan (même opération que les boutons, donc annulable)."""
         try:

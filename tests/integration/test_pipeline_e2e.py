@@ -184,3 +184,25 @@ def test_e2e_music_transition_titles_together_through_project(tmp_path: Path) ->
         output_duration(loaded.timeline, loaded.transition), abs=0.3
     )
     assert result.has_audio
+
+
+def test_e2e_best_shots_selection_then_export(tmp_path: Path) -> None:
+    """US11 dans le parcours : scènes (mire / fractale / vert) -> meilleurs plans -> export."""
+    from videia.core.quality import score_items, select_best
+
+    video = make_three_scene_video(tmp_path / "v.mp4", size="320x180", seconds=2)
+    project = analyze_videos("v", [probe_video(video)])
+    assert len(project.timeline) == 3
+    scores = score_items(project)
+    project.timeline = select_best(project.timeline, scores, 0.7)  # 2 plans sur 3
+    assert len(project.timeline) == 2
+    assert project.timeline == sorted(project.timeline, key=lambda t: t.start)  # ordre conservé
+    save_project(project, tmp_path / "v.videia.json")
+    loaded = load_project(tmp_path / "v.videia.json")
+    assert loaded.timeline == project.timeline
+    try:
+        pick_encoder(PROFILES[DEFAULT_PROFILE].codec, list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        pytest.skip("aucun encodeur AV1 utilisable")
+    out = render_project(loaded, DEFAULT_PROFILE, tmp_path / "export.mp4")
+    assert probe_video(out).duration == pytest.approx(total_duration(loaded.timeline), abs=0.3)

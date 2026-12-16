@@ -46,3 +46,9 @@ Prérequis : une timeline (proxies recommandés : lecture plus fluide).
 
 ## Glisser-déposer des plans
 Dans la frise : maintenir le clic sur un plan, le glisser à gauche ou à droite (un trait jaune montre la destination), relâcher : le plan prend sa nouvelle place. *Annuler* (Ctrl+Z) rétablit l'ordre ; un simple clic sélectionne toujours le plan et déplace la tête de lecture.
+
+## Meilleurs plans (US11)
+Prérequis : une timeline automatique de plusieurs plans.
+1. *Montage > Garder les meilleurs plans…* → 50 % → OK : barre de progression, puis les plans flous ou figés disparaissent de la frise (message « N plan(s) gardé(s) »).
+2. *Annuler* (Ctrl+Z ou bouton) : la timeline d'avant revient.
+3. Exporter : seuls les plans gardés sont dans la vidéo.

@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
+    QInputDialog,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -30,6 +31,7 @@ from videia.core.project import (
     videos_from_project,
 )
 from videia.core.proxy import ProxyCache, ProxyLink, ProxyPlan, plan_proxies
+from videia.core.quality import score_items, select_best
 from videia.core.render import render_project
 from videia.core.scenes import Scene, detect_scenes
 from videia.core.titles import Geocoder, NominatimGeocoder, TitleStyle
@@ -141,6 +143,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("Détecter les &scènes", self.detect_scenes))
         edit_menu.addAction(self._action("Créer les &proxies…", self._on_videos_changed))
         edit_menu.addAction(self._action("Créer la &timeline automatique", self.build_timeline))
+        edit_menu.addAction(self._action("Garder les &meilleurs plans…", self._choose_best))
         edit_menu.addAction(self._action("&Transition…", self._choose_transition))
         edit_menu.addAction(self._action("T&itres lieu/date…", self._choose_titles))
         edit_menu.addAction(self._action("&Musique…", self._choose_music))
@@ -375,6 +378,33 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{len(found)} lieu(x) trouvé(s) sur {len(todo)}")
 
         self._start("places", run, done, "Recherche des lieux…")
+
+    # --- US11 : meilleurs plans ----------------------------------------------------
+
+    def _choose_best(self) -> None:
+        if not self._timeline:
+            self._show_error("Créez d'abord la timeline.")
+            return
+        percent, ok = QInputDialog.getInt(
+            self, "Meilleurs plans", "Garder quelle part de la durée (%) ?", 50, 5, 100
+        )
+        if ok:
+            self.keep_best(percent / 100)
+
+    def keep_best(self, ratio: float) -> None:
+        """Garde les plans les plus nets et dynamiques jusqu'à `ratio` de la durée (annulable)."""
+        project = self._project("timeline")
+
+        def run(progress: ProgressCallback) -> list[TimelineItem]:
+            return select_best(project.timeline, score_items(project, progress=progress), ratio)
+
+        def done(result: object) -> None:
+            kept = list(result)  # type: ignore[call-overload]
+            removed = len(project.timeline) - len(kept)
+            self.timeline_panel.replace_timeline(kept)
+            self.statusBar().showMessage(f"{len(kept)} plan(s) gardé(s), {removed} retiré(s)")
+
+        self._start("best", run, done, "Analyse de la netteté et du mouvement…")
 
     # --- US6 : transitions -------------------------------------------------------
 

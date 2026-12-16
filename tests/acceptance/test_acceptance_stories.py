@@ -854,3 +854,80 @@ def test_export_progress_failure_still_raises_and_leaves_no_file(tmp_path: Path)
             progress=lambda c, t: None,
         )
     assert list(tmp_path.glob("out*")) == []
+
+
+# ---------- US11 : meilleurs plans ----------
+def _quality_project(tmp_path: Path, *, with_proxy: bool = False) -> Project:
+    sources = (
+        "testsrc2=d=2:s=320x240:r=25",  # net et en mouvement
+        "testsrc2=d=2:s=320x240:r=25,gblur=sigma=15",  # flou
+        "color=c=gray:s=320x240:r=25:d=2",  # figé et plat
+    )
+    clips = []
+    for i, src in enumerate(sources):
+        info = probe_video(make_clip(tmp_path / f"q{i}.mp4", src, vcodec="mpeg4"))
+        proxy = ProxyCache(tmp_path / "px").generate(info).proxy if with_proxy else None
+        clips.append(Clip(info.path, info.codec, info.width, info.height, info.fps,
+                          info.duration, True, proxy))  # fmt: skip
+    return Project("q", clips, [TimelineItem(i, 0.0, 2.0) for i in range(3)])
+
+
+def test_US11_sharp_moving_plan_scores_above_blurry_and_static_ones(tmp_path: Path) -> None:
+    from videia.core.quality import score_items
+
+    scores = score_items(_quality_project(tmp_path))
+    sharp, blurry, flat = (s.score for s in scores)
+    assert sharp == pytest.approx(1.0, abs=0.01)
+    assert sharp > blurry and sharp > flat
+    assert scores[0].sharpness > 3 * scores[1].sharpness  # le flou est mesuré
+    assert scores[2].motion == 0 and scores[0].motion > 1  # le plan figé n'a aucun mouvement
+
+
+def test_US11_keep_ratio_budget_order_and_never_empty(tmp_path: Path) -> None:
+    from videia.core.quality import score_items, select_best
+    from videia.core.timeline import total_duration
+
+    project = _quality_project(tmp_path)
+    scores = score_items(project)
+    best_idx = max(range(3), key=lambda i: scores[i].score)
+    assert best_idx == 0
+    half = select_best(project.timeline, scores, 0.5)  # 3 s sur 6 : un seul plan de 2 s
+    assert half == [project.timeline[0]] and total_duration(half) <= 3.0
+    two = select_best(project.timeline, scores, 0.7)  # 4,2 s : deux plans
+    assert len(two) == 2 and two[0] == project.timeline[0]  # ordre d'origine
+    assert select_best(project.timeline, scores, 0.05) == [project.timeline[0]]  # jamais vide
+    assert select_best(project.timeline, scores, 1.0) == project.timeline
+
+
+def test_US11_analysis_runs_on_the_proxy_and_export_still_uses_originals(tmp_path: Path) -> None:
+    from videia.core.quality import score_items, select_best
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _quality_project(tmp_path, with_proxy=True)
+    seen: list[str] = []
+    from videia.core.quality import sample_frames
+
+    def spy(path: str, start: float, end: float) -> list[bytes]:
+        seen.append(path)
+        return sample_frames(path, start, end)
+
+    scores = score_items(project, spy)
+    assert seen and all(p.endswith(".mov") for p in seen)  # proxy DNxHR analysé
+    project.timeline = select_best(project.timeline, scores, 0.7)
+    for clip in project.clips:
+        assert clip.proxy_path is not None
+        clip.proxy_path.unlink()  # si l'export lisait le proxy, il échouerait
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert probe_video(out).duration == pytest.approx(4.0, abs=0.3)
+
+
+def test_US11_unreadable_file_and_bad_ratio_raise_without_changes(tmp_path: Path) -> None:
+    from videia.core.quality import QualityError, score_items, select_best
+
+    broken = Clip(tmp_path / "absent.mp4", "h264", 320, 240, 25.0, 2.0, True)
+    project = Project("t", [broken], [TimelineItem(0, 0.0, 1.0)])
+    with pytest.raises(QualityError):
+        score_items(project)
+    with pytest.raises(QualityError):
+        select_best(project.timeline, [], 0.5)
