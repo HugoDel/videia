@@ -90,3 +90,16 @@ def move_item(timeline: Sequence[TimelineItem], index: int, new_index: int) -> l
 def delete_item(timeline: Sequence[TimelineItem], index: int) -> list[TimelineItem]:
     _check_index(timeline, index)
     return [*timeline[:index], *timeline[index + 1 :]]
+
+
+def locate(timeline: Sequence[TimelineItem], seconds: float) -> tuple[int, float] | None:
+    """Plan joué à l'instant `seconds` de la timeline et position correspondante (s) dans
+    son clip source ; None hors de la timeline. La fin exacte appartient au dernier plan."""
+    total = total_duration(timeline)
+    if not timeline or seconds < 0 or seconds > total:
+        return None
+    for index, (item, start) in enumerate(zip(timeline, offsets(timeline), strict=True)):
+        end = start + item_duration(item)
+        if seconds < end or index == len(timeline) - 1:
+            return index, item.start + min(seconds - start, item_duration(item))
+    return None

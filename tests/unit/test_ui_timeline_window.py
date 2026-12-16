@@ -386,3 +386,22 @@ def test_export_progress_reaches_the_progress_bar(qtbot: QtBot, tmp_path: Path) 
     with qtbot.waitSignal(w.task_done, timeout=5000):
         w.export_timeline("whatsapp", tmp_path / "o.mp4")
     assert (500, 1000) in steps
+
+
+def test_playhead_click_seeks_preview_and_preview_moves_playhead_without_loop(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    seeks: list[float] = []
+    w.preview.controller.seek = seeks.append  # type: ignore[method-assign]
+    w.timeline_view.set_playhead(5.0)  # clic sur la frise
+    assert seeks == [5.0]
+    w.preview.position_changed.emit(7.0)  # le lecteur avance
+    assert w.timeline_view.playhead == 7.0
+    assert seeks == [5.0]  # pas de rebond vers le lecteur
+    assert w.preview.play_button.isEnabled()

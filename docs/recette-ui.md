@@ -37,3 +37,9 @@ Prérequis : une timeline avec des vidéos qui ont du son + une musique (voir US
 
 ## Progression de l'export
 *Fichier > Exporter…* sur une timeline de plusieurs plans : la barre en bas à droite avance de 0 à 100 % pendant l'export (au lieu de rester vide), puis le message « Export terminé » s'affiche.
+
+## Aperçu (lecteur)
+Prérequis : une timeline (proxies recommandés : lecture plus fluide).
+1. Le panneau « Aperçu » (à droite) affiche la vidéo ; cliquer sur la frise place l'image à cet endroit.
+2. *▶ Lecture* : les plans se lisent à la suite, la tête rouge de la frise suit ; *⏸ Pause* arrête. Après une coupe/suppression/déplacement, l'aperçu suit la timeline éditée.
+3. Limite connue : transitions, titres et musique ne sont visibles/audibles qu'à l'export.

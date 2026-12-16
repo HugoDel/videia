@@ -38,6 +38,7 @@ from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
 from videia.ui.mix_dialog import MixDialog
 from videia.ui.music_dialog import MusicDialog
+from videia.ui.preview_panel import PreviewPanel
 from videia.ui.proxy_dialog import ProxyOfferDialog
 from videia.ui.scenes_panel import ScenesPanel
 from videia.ui.timeline_panel import TimelinePanel
@@ -103,6 +104,14 @@ class MainWindow(QMainWindow):
         timeline_dock = QDockWidget("Timeline", self)
         timeline_dock.setWidget(self.timeline_panel)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, timeline_dock)
+
+        self.preview = PreviewPanel()
+        preview_dock = QDockWidget("Aperçu", self)
+        preview_dock.setWidget(self.preview)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, preview_dock)
+        self._syncing_playhead = False
+        self.timeline_view.playhead_changed.connect(self._on_playhead_clicked)
+        self.preview.position_changed.connect(self._on_preview_position)
 
         self.progress = QProgressBar()
         self.progress.setMaximumWidth(220)
@@ -249,11 +258,25 @@ class MainWindow(QMainWindow):
         self._start("timeline", run, done, "Analyse des scènes…")
 
     def refresh_timeline(self) -> None:
-        self.timeline_panel.set_project(self._project("timeline"))
+        project = self._project("timeline")
+        self.timeline_panel.set_project(project)
+        self.preview.set_project(project)
+
+    def _on_playhead_clicked(self, seconds: float) -> None:
+        if not self._syncing_playhead:
+            self.preview.seek(seconds)
+
+    def _on_preview_position(self, seconds: float) -> None:
+        self._syncing_playhead = True
+        try:
+            self.timeline_view.set_playhead(seconds)
+        finally:
+            self._syncing_playhead = False
 
     def _on_timeline_edited(self) -> None:
         """US4 : la timeline éditée devient celle du projet (sauvegardée avec lui)."""
         self._timeline = self.timeline_panel.project.timeline
+        self.preview.set_project(self.timeline_panel.project)
 
     # --- US10 : projet -----------------------------------------------------------
 
