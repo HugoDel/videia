@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Critères d'acceptation Given/When/Then de docs/stories/, vérifiés sur de vrais médias."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -571,3 +572,129 @@ def test_US7_metadata_and_titles_survive_save_and_reload(tmp_path: Path) -> None
         45.76,
         "2026-07-14T10:22:11Z",
     )
+
+
+# ---------- US8 : musique de fond ----------
+def _music_file(tmp_path: Path, seconds: float, name: str = "song.mp3") -> Path:
+    path = tmp_path / name
+    run_ffmpeg("-f", "lavfi", "-i", f"sine=f=440:d={seconds}", "-b:a", "128k", str(path))
+    return path
+
+
+def _silent_project(tmp_path: Path, seconds: float = 4.0) -> Project:
+    video = make_clip(tmp_path / "s.mp4", f"testsrc2=d={seconds}:s=320x240:r=25", audio=False)
+    info = probe_video(video)
+    clip = Clip(info.path, info.codec, info.width, info.height, info.fps, info.duration, False)
+    return Project("t", [clip], [TimelineItem(0, 0.0, seconds)])
+
+
+def _max_volume_db(video: Path, start: float, length: float) -> float:
+    """Volume maximal (dB) de la piste audio sur [start, start+length]."""
+    res = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-ss", str(start), "-t", str(length), "-i", str(video),
+         "-vn", "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    for line in res.stderr.splitlines():
+        if "max_volume" in line:
+            return float(line.split("max_volume:")[1].split("dB")[0])
+    return -91.0
+
+
+def test_US8_music_on_silent_video_fills_the_audio_track(tmp_path: Path) -> None:
+    from videia.core.music import local_music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _silent_project(tmp_path)
+    project.music = local_music(_music_file(tmp_path, 10))
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    info = probe_video(out)
+    assert info.has_audio
+    assert info.duration == pytest.approx(4.0, abs=0.3)  # musique plus longue : durée de la vidéo
+    assert _max_volume_db(out, 1.0, 1.0) > -40  # la musique est audible
+
+
+def test_US8_without_music_the_silent_video_stays_silent(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    out = render_project(_silent_project(tmp_path), "archivage-av1", tmp_path / "o.mp4")
+    assert _max_volume_db(out, 1.0, 1.0) < -60
+
+
+def test_US8_short_music_loops_until_the_end_and_fades_out(tmp_path: Path) -> None:
+    from videia.core.music import local_music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _silent_project(tmp_path, 6.0)
+    project.music = local_music(_music_file(tmp_path, 1.5))  # 4 fois plus courte
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert probe_video(out).duration == pytest.approx(6.0, abs=0.3)
+    assert _max_volume_db(out, 4.0, 0.5) > -40  # encore de la musique (bouclée) à 4 s
+    assert _max_volume_db(out, 5.85, 0.15) < _max_volume_db(out, 3.0, 0.5) - 6  # fondu de sortie
+
+
+def test_US8_volume_setting_scales_the_music_and_zero_is_silence(tmp_path: Path) -> None:
+    from videia.core.music import local_music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    levels = {}
+    for volume in (0.0, 0.2, 1.0):
+        project = _silent_project(tmp_path)
+        project.music = local_music(_music_file(tmp_path, 10))
+        project.music.volume = volume
+        out = render_project(project, "archivage-av1", tmp_path / f"o{volume}.mp4")
+        levels[volume] = _max_volume_db(out, 1.0, 1.0)
+    assert levels[0.0] < -60
+    assert levels[1.0] - levels[0.2] == pytest.approx(14.0, abs=3.0)  # 20*log10(5) ~ 14 dB
+
+
+def test_US8_music_over_video_with_audio_and_transitions(tmp_path: Path) -> None:
+    from videia.core.music import local_music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "fade")
+    project.music = local_music(_music_file(tmp_path, 20))
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert probe_video(out).duration == pytest.approx(7.0, abs=0.3)  # transitions déduites
+    assert probe_video(out).has_audio
+
+
+def test_US8_downloaded_track_is_attached_with_credit_and_exported(tmp_path: Path) -> None:
+    from videia.core.music import JamendoProvider, download_track
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    mp3 = _music_file(tmp_path, 3).read_bytes()  # « téléchargement » simulé d'un vrai mp3
+    payload = json.dumps(
+        {"headers": {"status": "success"},
+         "results": [{"id": "7", "name": "Matin", "artist_name": "Zoé", "duration": 3,
+                      "audiodownload": "https://x/7.mp3", "license_ccurl": "https://cc/by"}]}
+    ).encode()  # fmt: skip
+    track = JamendoProvider("cid", lambda u: payload).search("matin")[0]
+    project = _silent_project(tmp_path)
+    project.music = download_track(track, tmp_path / "cache", lambda u: mp3)
+    assert "Zoé" in project.music.credit() and "Matin" in project.music.credit()
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _max_volume_db(out, 1.0, 1.0) > -40
+    save_project(project, tmp_path / "p.json")
+    assert load_project(tmp_path / "p.json").music == project.music
+
+
+def test_US8_invalid_audio_file_fails_cleanly_without_partial_output(tmp_path: Path) -> None:
+    from videia.core.export import ExportError
+    from videia.core.music import Music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _silent_project(tmp_path)
+    broken = tmp_path / "x.mp3"
+    broken.write_bytes(b"pas de l'audio")
+    project.music = Music(broken)
+    with pytest.raises(ExportError):
+        render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert list(tmp_path.glob("o*")) == []

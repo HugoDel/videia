@@ -208,3 +208,27 @@ def test_titles_and_clip_metadata_roundtrip(tmp_path: Path) -> None:
     file.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectError):
         load_project(file)
+
+
+def test_music_roundtrip_relative_path_and_legacy(tmp_path: Path) -> None:
+    import json
+
+    from videia.core.music import Music
+
+    project = _project(tmp_path)
+    (tmp_path / "musique").mkdir()
+    song = tmp_path / "musique" / "s.mp3"
+    song.write_bytes(b"x")
+    project.music = Music(song, 0.2, "Titre", "Artiste", "https://cc/by", "Jamendo")
+    file = tmp_path / "p.json"
+    save_project(project, file)
+    data = json.loads(file.read_text(encoding="utf-8"))
+    assert data["music"]["path"] == "musique/s.mp3"
+    assert load_project(file).music == project.music
+    data["music"] = None
+    file.write_text(json.dumps(data), encoding="utf-8")
+    assert load_project(file).music is None
+    data["music"] = {"path": "musique/s.mp3", "volume": 9}
+    file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ProjectError):
+        load_project(file)

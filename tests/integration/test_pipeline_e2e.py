@@ -148,3 +148,37 @@ def test_e2e_titles_from_real_metadata_through_project_to_export(tmp_path: Path)
         check=True, capture_output=True,
     ).stdout  # fmt: skip
     assert with_title != without  # le titre a modifié la zone en bas à gauche
+
+
+def test_e2e_music_transition_titles_together_through_project(tmp_path: Path) -> None:
+    """US6 + US7 + US8 ensemble : scènes -> réglages -> projet -> rechargement -> export unique."""
+    import subprocess
+
+    from videia.core.music import local_music
+    from videia.core.titles import TitleStyle
+    from videia.core.transitions import Transition, output_duration
+
+    video = make_three_scene_video(tmp_path / "v.mp4", size="640x360", seconds=2)
+    song = tmp_path / "song.mp3"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=20", str(song)],
+        check=True,
+    )
+    project = analyze_videos("v", [probe_video(video)])
+    project.transition = Transition("fadeblack", 0.4)
+    project.titles = TitleStyle("top-center")
+    project.clips[0].place = "Lac d'Annecy"
+    project.music = local_music(song)
+    save_project(project, tmp_path / "v.videia.json")
+    loaded = load_project(tmp_path / "v.videia.json")
+    assert loaded.music == project.music and loaded.transition == project.transition
+    try:
+        pick_encoder(PROFILES[DEFAULT_PROFILE].codec, list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        pytest.skip("aucun encodeur AV1 utilisable")
+    out = render_project(loaded, DEFAULT_PROFILE, tmp_path / "export.mp4")
+    result = probe_video(out)
+    assert result.duration == pytest.approx(
+        output_duration(loaded.timeline, loaded.transition), abs=0.3
+    )
+    assert result.has_audio
