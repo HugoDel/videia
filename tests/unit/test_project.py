@@ -183,3 +183,28 @@ def test_transition_roundtrip_and_legacy_default(tmp_path: Path) -> None:
     file.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectError):
         load_project(file)
+
+
+def test_titles_and_clip_metadata_roundtrip(tmp_path: Path) -> None:
+    import json
+
+    from videia.core.titles import TitleStyle
+
+    project = _project(tmp_path)
+    c = project.clips[0]
+    c.shot_at, c.lat, c.lon, c.place = "2026-07-14T10:00:00Z", 45.7, 4.8, "Lyon"
+    project.titles = TitleStyle("top-left", True, 2.5)
+    file = tmp_path / "p.json"
+    save_project(project, file)
+    assert load_project(file) == project
+    data = json.loads(file.read_text(encoding="utf-8"))
+    del data["titles"]
+    for k in ("shot_at", "lat", "lon", "place"):
+        del data["clips"][0][k]
+    file.write_text(json.dumps(data), encoding="utf-8")
+    old = load_project(file)
+    assert old.titles is None and old.clips[0].place is None
+    data["titles"] = {"position": "nulle-part"}
+    file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ProjectError):
+        load_project(file)

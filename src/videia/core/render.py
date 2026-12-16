@@ -20,6 +20,7 @@ from videia.core.export import (
 )
 from videia.core.project import Project
 from videia.core.timeline import item_duration
+from videia.core.titles import TitleError, drawtext_filters, find_font, title_items, title_lines
 from videia.core.transitions import overlaps
 
 AUDIO_RATE = 48_000
@@ -35,6 +36,23 @@ def _output_size(project: Project, max_height: int) -> tuple[int, int]:
     ref = used[0]
     height = _even(min(max_height, max(c.height for c in used)))
     return _even(height * ref.width / ref.height), height
+
+
+def _title_filters(project: Project) -> dict[int, str]:
+    """Filtres drawtext par indice de plan (US7) ; vide si les titres sont désactivés."""
+    if project.titles is None:
+        return {}
+    result: dict[int, str] = {}
+    for i in title_items(project.timeline):
+        item = project.timeline[i]
+        lines = title_lines(project.clips[item.clip], project.titles)
+        if lines:
+            try:
+                font = find_font()
+            except TitleError as exc:
+                raise ExportError(str(exc)) from exc
+            result[i] = drawtext_filters(lines, project.titles, item_duration(item), font)
+    return result
 
 
 def _transition_chain(project: Project) -> list[str]:
@@ -69,6 +87,11 @@ def build_render_command(
     width, height = _output_size(project, profile.max_height)
     fps = project.clips[project.timeline[0].clip].fps or DEFAULT_FPS
 
+    titled = _title_filters(project)
+
+    def title_filter(index: int) -> str:
+        return ("," + titled[index]) if index in titled else ""
+
     inputs: list[str] = []
     chains: list[str] = []
     n_inputs = 0
@@ -81,7 +104,7 @@ def build_render_command(
         chains.append(
             f"[{video_index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps:g},format=yuv420p,"
-            f"setpts=PTS-STARTPTS[v{i}]"
+            f"setpts=PTS-STARTPTS{title_filter(i)}[v{i}]"
         )
         fmt = f"aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
         if clip.has_audio:

@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from videia.core.media import VideoInfo
+from videia.core.titles import TitleError, TitleStyle
 from videia.core.transitions import Transition, TransitionError
 
 FORMAT_VERSION = 1
@@ -34,6 +35,10 @@ class Clip:
     duration: float
     has_audio: bool
     proxy_path: Path | None = None
+    shot_at: str | None = None  # US7 : date de prise de vue (ISO 8601)
+    lat: float | None = None
+    lon: float | None = None
+    place: str | None = None  # US7 : nom du lieu (saisi ou trouvé par géocodage)
 
     @property
     def edit_path(self) -> Path:
@@ -59,6 +64,7 @@ class Project:
     clips: list[Clip] = field(default_factory=list)
     timeline: list[TimelineItem] = field(default_factory=list)
     transition: Transition = field(default_factory=Transition)
+    titles: TitleStyle | None = None  # US7 : None = pas de titres
 
 
 def _to_str(path: Path, base: Path) -> str:
@@ -88,11 +94,24 @@ def save_project(project: Project, file: Path) -> None:
                 "fps": c.fps,
                 "duration": c.duration,
                 "has_audio": c.has_audio,
+                "shot_at": c.shot_at,
+                "lat": c.lat,
+                "lon": c.lon,
+                "place": c.place,
             }
             for c in project.clips
         ],
         "timeline": [{"clip": t.clip, "start": t.start, "end": t.end} for t in project.timeline],
         "transition": {"kind": project.transition.kind, "duration": project.transition.duration},
+        "titles": (
+            None
+            if project.titles is None
+            else {
+                "position": project.titles.position,
+                "two_lines": project.titles.two_lines,
+                "duration": project.titles.duration,
+            }
+        ),
     }
     file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -118,6 +137,10 @@ def load_project(file: Path) -> Project:
                 fps=float(c["fps"]),
                 duration=float(c["duration"]),
                 has_audio=bool(c["has_audio"]),
+                shot_at=c.get("shot_at"),
+                lat=None if c.get("lat") is None else float(c["lat"]),
+                lon=None if c.get("lon") is None else float(c["lon"]),
+                place=c.get("place"),
             )
             for c in data["clips"]
         ]
@@ -130,14 +153,24 @@ def load_project(file: Path) -> Project:
         transition = Transition(
             str(raw.get("kind", "none")), float(raw.get("duration", Transition().duration))
         )
-    except (KeyError, TypeError, ValueError, AttributeError, TransitionError) as e:
+        raw_titles = data.get("titles")
+        titles = (
+            None
+            if not raw_titles
+            else TitleStyle(
+                str(raw_titles.get("position", "bottom-left")),
+                bool(raw_titles.get("two_lines", False)),
+                float(raw_titles.get("duration", 3.0)),
+            )
+        )
+    except (KeyError, TypeError, ValueError, AttributeError, TransitionError, TitleError) as e:
         raise ProjectError(f"Projet invalide : {file} ({e!r})") from e
     if any(not 0 <= t.clip < len(clips) for t in timeline):
         raise ProjectError(f"Projet invalide : plan référençant un clip inexistant ({file})")
     for t in timeline:
         if not 0 <= t.start < t.end <= clips[t.clip].duration + 0.01:
             raise ProjectError(f"Projet invalide : plage {t.start}-{t.end} hors du clip ({file})")
-    return Project(name=name, clips=clips, timeline=timeline, transition=transition)
+    return Project(name=name, clips=clips, timeline=timeline, transition=transition, titles=titles)
 
 
 def project_from_videos(
@@ -156,6 +189,9 @@ def project_from_videos(
                 v.duration,
                 v.has_audio,
                 proxies.get(v.path),
+                v.shot_at,
+                v.lat,
+                v.lon,
             )
             for v in videos
         ],
@@ -164,7 +200,18 @@ def project_from_videos(
 
 def videos_from_project(project: Project) -> tuple[list[VideoInfo], dict[Path, Path]]:
     videos = [
-        VideoInfo(c.path, c.codec, c.width, c.height, c.fps, c.duration, c.has_audio)
+        VideoInfo(
+            c.path,
+            c.codec,
+            c.width,
+            c.height,
+            c.fps,
+            c.duration,
+            c.has_audio,
+            c.shot_at,
+            c.lat,
+            c.lon,
+        )  # fmt: skip
         for c in project.clips
     ]
     return videos, {c.path: c.proxy_path for c in project.clips if c.proxy_path}

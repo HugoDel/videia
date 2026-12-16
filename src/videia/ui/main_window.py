@@ -31,12 +31,14 @@ from videia.core.project import (
 from videia.core.proxy import ProxyCache, ProxyLink, ProxyPlan, plan_proxies
 from videia.core.render import render_project
 from videia.core.scenes import Scene, detect_scenes
+from videia.core.titles import Geocoder, NominatimGeocoder, TitleStyle
 from videia.core.transitions import KINDS, Transition
 from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
 from videia.ui.proxy_dialog import ProxyOfferDialog
 from videia.ui.scenes_panel import ScenesPanel
 from videia.ui.timeline_panel import TimelinePanel
+from videia.ui.titles_dialog import TitlesDialog
 from videia.ui.transition_dialog import TransitionDialog
 from videia.ui.workers import ProgressCallback, Worker
 
@@ -61,6 +63,7 @@ class MainWindow(QMainWindow):
         detect: Callable[[Path], list[Scene]] = detect_scenes,
         export: Callable[[str, Path, Path], str] | None = None,
         render: Callable[[Project, str, Path], Path] = render_project,
+        geocoder: Geocoder | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("videia")
@@ -69,10 +72,13 @@ class MainWindow(QMainWindow):
         self._detect = detect
         self._export = export or self._export_real
         self._render = render
+        self._geocoder: Geocoder = geocoder or NominatimGeocoder()
         self.proxies: dict[Path, Path] = {}
         self.scenes: dict[Path, list[Scene]] = {}
         self.project_file: Path | None = None
         self._timeline: list[TimelineItem] = []  # plans de timeline conservés tels quels (US3-5)
+        self.title_style: TitleStyle | None = None  # US7
+        self.places: dict[Path, str] = {}  # US7 : lieu de chaque clip (par chemin d'original)
         self.transition = Transition()  # US6 : appliquée entre tous les plans
         self._workers: list[Worker] = []
 
@@ -122,6 +128,10 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("Créer les &proxies…", self._on_videos_changed))
         edit_menu.addAction(self._action("Créer la &timeline automatique", self.build_timeline))
         edit_menu.addAction(self._action("&Transition…", self._choose_transition))
+        edit_menu.addAction(self._action("T&itres lieu/date…", self._choose_titles))
+        edit_menu.addAction(
+            self._action("Chercher les &lieux (Internet)…", self._confirm_find_places)
+        )
 
     # --- erreurs / tâches --------------------------------------------------------
 
@@ -244,7 +254,68 @@ class MainWindow(QMainWindow):
         project = project_from_videos(name, self.import_panel.videos, self.proxies)
         project.timeline = self._timeline
         project.transition = self.transition
+        project.titles = self.title_style
+        for clip in project.clips:
+            clip.place = self.places.get(clip.path)
         return project
+
+    # --- US7 : titres lieu / date ------------------------------------------------
+
+    def _choose_titles(self) -> None:
+        dialog = TitlesDialog(self.title_style, self.import_panel.videos, self.places, self)
+        if dialog.exec() == TitlesDialog.DialogCode.Accepted:
+            self.set_titles(dialog.selected_style(), dialog.selected_places())
+
+    def set_titles(self, style: TitleStyle | None, places: dict[Path, str]) -> None:
+        self.title_style = style
+        self.places = places
+        self.statusBar().showMessage("Titres activés" if style else "Titres désactivés")
+
+    def _places_to_find(self) -> list[VideoInfo]:
+        return [
+            v for v in self.import_panel.videos if v.lat is not None and v.path not in self.places
+        ]
+
+    def _confirm_find_places(self) -> None:
+        todo = [
+            v for v in self.import_panel.videos if v.lat is not None and v.path not in self.places
+        ]
+        if not todo:
+            self._show_error("Aucun clip avec coordonnées GPS sans lieu.")
+            return
+        answer = QMessageBox.question(
+            self,
+            "videia",
+            f"Les coordonnées GPS de {len(todo)} clip(s) vont être envoyées au service "
+            "OpenStreetMap Nominatim pour trouver le nom du lieu. Continuer ?",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.find_places()
+
+    def find_places(self) -> None:
+        """Géocodage inverse des clips géolocalisés (appelé seulement après accord explicite)."""
+        todo = [
+            v for v in self.import_panel.videos if v.lat is not None and v.path not in self.places
+        ]
+        geocoder = self._geocoder
+
+        def run(progress: ProgressCallback) -> dict[Path, str]:
+            found: dict[Path, str] = {}
+            for i, v in enumerate(todo):
+                progress(i, len(todo))
+                if v.lat is not None and v.lon is not None:
+                    name = geocoder.reverse(v.lat, v.lon)
+                    if name:
+                        found[v.path] = name
+            progress(len(todo), len(todo))
+            return found
+
+        def done(result: object) -> None:
+            found = dict(result)  # type: ignore[call-overload]
+            self.places.update(found)
+            self.statusBar().showMessage(f"{len(found)} lieu(x) trouvé(s) sur {len(todo)}")
+
+        self._start("places", run, done, "Recherche des lieux…")
 
     # --- US6 : transitions -------------------------------------------------------
 
@@ -282,6 +353,8 @@ class MainWindow(QMainWindow):
         self.scenes_panel.show_scenes({})
         self._timeline = project.timeline
         self.transition = project.transition
+        self.title_style = project.titles
+        self.places = {c.path: c.place for c in project.clips if c.place}
         self.refresh_timeline()
         for original, proxy in proxies.items():
             self._set_proxy(original, proxy)
