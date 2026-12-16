@@ -7,3 +7,5 @@ __pycache__/
 .coverage
 dist/
 build/
+# Local secrets written by `elevenlabs onboard`
+/.env
