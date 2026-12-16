@@ -21,6 +21,7 @@ from videia.core.analysis import detect_all, timeline_from_scenes
 from videia.core.export import export_file, get_profile
 from videia.core.media import VideoInfo, probe_video
 from videia.core.music import AudioMix, Music, MusicTrack, download_track
+from videia.core.music_ai import suggest_prompt
 from videia.core.project import (
     Project,
     ProjectError,
@@ -300,7 +301,13 @@ class MainWindow(QMainWindow):
         return download_track(track, self.cache.directory.parent / "musique")
 
     def _choose_music(self) -> None:
-        dialog = MusicDialog(self.music, self._download_track, parent=self)
+        dialog = MusicDialog(
+            self.music,
+            self._download_track,
+            parent=self,
+            generate_dir=self.cache.directory.parent / "musique",
+            suggestion=suggest_prompt(self._project("musique")),
+        )
         dialog.exec()
         self.set_music(dialog.music)
 

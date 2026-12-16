@@ -931,3 +931,45 @@ def test_US11_unreadable_file_and_bad_ratio_raise_without_changes(tmp_path: Path
         score_items(project)
     with pytest.raises(QualityError):
         select_best(project.timeline, [], 0.5)
+
+
+# ---------- US9 : musique générée par IA (faux service, audio réel) ----------
+def test_US9_generated_music_is_attached_exported_and_saved(tmp_path: Path) -> None:
+    from videia.core.music_ai import GeneratedAudio, GenerationRequest, generate_music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    audio = _music_file(tmp_path, 3).read_bytes()  # vrai MP3 renvoyé par le « service »
+
+    class Service:
+        name = "Faux"
+
+        def generate(self, request: GenerationRequest, progress: object = None) -> GeneratedAudio:
+            assert request.duration == 4.0 and "calme" in request.prompt
+            return GeneratedAudio(audio, ".mp3", "Matin IA")
+
+    project = _silent_project(tmp_path)
+    project.music = generate_music(
+        Service(), GenerationRequest("musique calme", 4.0), tmp_path / "ia"
+    )
+    assert "généré par IA" in project.music.source
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _max_volume_db(out, 1.0, 1.0) > -40  # la musique générée est audible
+    save_project(project, tmp_path / "p.json")
+    assert load_project(tmp_path / "p.json").music == project.music
+
+
+def test_US9_service_failures_leave_project_and_disk_untouched(tmp_path: Path) -> None:
+    from videia.core.music import MusicError
+    from videia.core.music_ai import GeneratedAudio, GenerationRequest, generate_music
+
+    class Down:
+        name = "Faux"
+
+        def generate(self, request: GenerationRequest, progress: object = None) -> GeneratedAudio:
+            raise OSError("service indisponible")
+
+    project = _silent_project(tmp_path)
+    with pytest.raises(MusicError, match="service indisponible"):
+        generate_music(Down(), GenerationRequest("calme", 4.0), tmp_path / "ia")
+    assert project.music is None and not (tmp_path / "ia").exists()
