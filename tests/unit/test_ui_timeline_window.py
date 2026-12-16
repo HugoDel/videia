@@ -405,3 +405,35 @@ def test_playhead_click_seeks_preview_and_preview_moves_playhead_without_loop(
     assert w.timeline_view.playhead == 7.0
     assert seeks == [5.0]  # pas de rebond vers le lecteur
     assert w.preview.play_button.isEnabled()
+
+
+def test_keep_best_runs_in_background_applies_and_is_undoable(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from videia.core.quality import PlanScore
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    before = list(w._timeline)  # [0-4] et [4-10]
+    assert len(before) == 2
+    monkeypatch.setattr(
+        "videia.ui.main_window.score_items",
+        lambda project, progress=None: [PlanScore(0, 0, 0.2), PlanScore(0, 0, 0.9)],
+    )
+    with qtbot.waitSignal(w.task_done, timeout=5000) as sig:
+        w.keep_best(0.6)  # 6 s sur 10 : le plan de 6 s
+    assert sig.args == ["best", ""]
+    assert w._timeline == [before[1]]
+    assert "1 plan(s) gardé(s)" in w.statusBar().currentMessage()
+    w.timeline_panel.undo()
+    assert w._timeline == before
+
+
+def test_keep_best_without_timeline_shows_error(qtbot: QtBot, tmp_path: Path) -> None:
+    w = _window(qtbot, tmp_path, [])
+    w._choose_best()
+    assert w.errors and "timeline" in w.errors[0]  # type: ignore[attr-defined]
