@@ -46,3 +46,15 @@ def test_offsets_and_total_duration() -> None:
     assert offsets(tl) == [0.0, 2.0, 3.5]
     assert total_duration(tl) == pytest.approx(5.5)
     assert offsets([]) == [] and total_duration([]) == 0.0
+
+
+def test_locate_maps_timeline_time_to_item_and_source_time() -> None:
+    from videia.core.timeline import locate
+
+    tl = [TimelineItem(0, 1.0, 3.0), TimelineItem(1, 0.0, 2.0), TimelineItem(0, 5.0, 6.0)]
+    assert locate(tl, 0.0) == (0, 1.0)
+    assert locate(tl, 1.5) == (0, 2.5)
+    assert locate(tl, 2.0) == (1, 0.0)  # la jonction appartient au plan suivant
+    assert locate(tl, 3.5) == (1, 1.5)
+    assert locate(tl, 5.0) == (2, 6.0)  # fin exacte = fin du dernier plan
+    assert locate(tl, 5.1) is None and locate(tl, -0.1) is None and locate([], 0) is None
