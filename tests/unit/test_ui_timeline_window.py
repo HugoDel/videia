@@ -328,3 +328,40 @@ def test_music_saved_reloaded_and_used_by_export(qtbot: QtBot, tmp_path: Path) -
     with qtbot.waitSignal(w2.task_done, timeout=5000):
         w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
     assert seen[0].music == w.music
+
+
+def test_mix_dialog_and_window_roundtrip(qtbot: QtBot, tmp_path: Path) -> None:
+    from videia.core.music import AudioMix, Music
+    from videia.core.project import Project
+    from videia.ui.mix_dialog import MixDialog
+
+    d = MixDialog(AudioMix(), None)
+    qtbot.addWidget(d)
+    assert not d.music_volume.isEnabled() and not d.ducking.isEnabled()  # sans musique
+    song = tmp_path / "s.mp3"
+    song.write_bytes(b"x")
+    d2 = MixDialog(AudioMix(0.5, True), Music(song, 0.2))
+    qtbot.addWidget(d2)
+    assert d2.selected_mix() == AudioMix(0.5, True) and d2.selected_music_volume() == 0.2
+    d2.video_volume.setValue(0.0)
+    d2.ducking.setChecked(False)
+    assert d2.selected_mix() == AudioMix(0.0, False)
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    w.set_music(Music(song, 0.2))
+    w.set_mix(AudioMix(0.7, True), 0.45)
+    assert w.music is not None and w.music.volume == 0.45
+    w.save_project_to(tmp_path / "p.json")
+    w2 = _window(qtbot, tmp_path, [])
+    w2.open_project_from(tmp_path / "p.json")
+    assert w2.mix == AudioMix(0.7, True) and w2.music == w.music
+    seen: list[Project] = []
+    w2._render = lambda project, key, out: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
+    with qtbot.waitSignal(w2.task_done, timeout=5000):
+        w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
+    assert seen[0].mix == AudioMix(0.7, True)

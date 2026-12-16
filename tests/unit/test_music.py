@@ -123,3 +123,35 @@ def test_render_graph_loops_trims_fades_and_mixes_without_normalisation() -> Non
     assert "afade=t=out:st=6.000000:d=2.000000" in graph
     assert "amix=inputs=2:duration=first" in graph and "normalize=0" in graph
     assert cmd[cmd.index("-map", cmd.index("-map") + 1) + 1] == "[aout]"
+
+
+def test_audio_mix_validation_and_neutral() -> None:
+    from videia.core.music import AudioMix
+
+    assert AudioMix().neutral and not AudioMix(0.5).neutral and not AudioMix(1.0, True).neutral
+    with pytest.raises(MusicError):
+        AudioMix(-0.1)
+    with pytest.raises(MusicError):
+        AudioMix(3)
+
+
+def _mix_graph(video_volume: float, ducking: bool, with_music: bool = True) -> str:
+    from videia.core.music import AudioMix
+
+    clip = Clip(Path("a.mp4"), "h264", 320, 240, 25.0, 10.0, True)
+    project = Project("p", [clip], [TimelineItem(0, 0, 4)], mix=AudioMix(video_volume, ducking))
+    if with_music:
+        project.music = Music(Path("s.mp3"))
+    cmd = build_render_command(project, PROFILES["archivage-av1"], "libsvtav1", Path("o.mp4"))
+    return cmd[cmd.index("-filter_complex") + 1]
+
+
+def test_mix_graph_gain_ducking_and_no_music_volume() -> None:
+    plain = _mix_graph(0.5, False)
+    assert "[a]volume=0.5[av]" in plain and "sidechaincompress" not in plain
+    duck = _mix_graph(1.0, True)
+    assert "asplit=2[av][ak]" in duck and "[m][ak]sidechaincompress" in duck
+    assert "[av][md]amix" in duck
+    no_music = _mix_graph(0.0, False, with_music=False)
+    assert "[a]volume=0[aout]" in no_music
+    assert "volume" not in _mix_graph(1.0, False, with_music=False).replace("asetpts", "")

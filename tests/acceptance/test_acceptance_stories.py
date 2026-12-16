@@ -698,3 +698,125 @@ def test_US8_invalid_audio_file_fails_cleanly_without_partial_output(tmp_path: P
     with pytest.raises(ExportError):
         render_project(project, "archivage-av1", tmp_path / "o.mp4")
     assert list(tmp_path.glob("o*")) == []
+
+
+# ---------- US12 : mixage ----------
+def _band_db(video: Path, freq: int, start: float = 1.0, length: float = 1.5) -> float:
+    """Niveau maximal (dB) autour d'une fréquence : sépare la musique du son des vidéos."""
+    res = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-ss", str(start), "-t", str(length), "-i", str(video), "-vn",
+         "-af", f"bandpass=f={freq}:width_type=h:w=60,volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    for line in res.stderr.splitlines():
+        if "max_volume" in line:
+            return float(line.split("max_volume:")[1].split("dB")[0])
+    return -91.0
+
+
+def _loud_project(tmp_path: Path, *, noisy_seconds: float | None = None) -> Project:
+    """6 s de vidéo avec un son à 1000 Hz (toute la durée, ou seulement les premières secondes)."""
+    video = tmp_path / "loud.mp4"
+    audio = "sine=f=1000:d=6"
+    if noisy_seconds is not None:
+        audio = f"aevalsrc='if(lt(t,{noisy_seconds}),0.5*sin(2*PI*1000*t),0)':d=6:s=48000"
+    run_ffmpeg("-f", "lavfi", "-i", "testsrc2=d=6:s=320x240:r=25", "-f", "lavfi", "-i", audio,
+               "-pix_fmt", "yuv420p", "-shortest", str(video))  # fmt: skip
+    info = probe_video(video)
+    clip = Clip(info.path, info.codec, info.width, info.height, info.fps, info.duration, True)
+    return Project("t", [clip], [TimelineItem(0, 0.0, 6.0)])
+
+
+def _with_music(project: Project, tmp_path: Path, volume: float = 1.0) -> Project:
+    from videia.core.music import Music
+
+    project.music = Music(_music_file(tmp_path, 10), volume)
+    return project
+
+
+def test_US12_video_volume_zero_leaves_only_the_music(tmp_path: Path) -> None:
+    from videia.core.music import AudioMix
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _with_music(_loud_project(tmp_path), tmp_path)
+    project.mix = AudioMix(0.0)
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _band_db(out, 1000) < -40  # plus de son de vidéo (fuite du filtre en bande tolérée)
+    assert _band_db(out, 440) > -40  # musique présente
+
+
+def test_US12_video_volume_halved_is_about_6db_lower_with_and_without_music(
+    tmp_path: Path,
+) -> None:
+    from videia.core.music import AudioMix
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    levels = {}
+    for with_music in (False, True):
+        for vol in (1.0, 0.5):
+            project = _loud_project(tmp_path)
+            if with_music:
+                _with_music(project, tmp_path, 0.3)
+            project.mix = AudioMix(vol)
+            out = render_project(project, "archivage-av1", tmp_path / f"o{with_music}{vol}.mp4")
+            levels[with_music, vol] = _band_db(out, 1000)
+    for with_music in (False, True):
+        assert levels[with_music, 1.0] - levels[with_music, 0.5] == pytest.approx(6.0, abs=2.0)
+
+
+def test_US12_ducking_lowers_the_music_while_videos_make_noise_and_restores_it(
+    tmp_path: Path,
+) -> None:
+    from videia.core.music import AudioMix
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    result = {}
+    for ducking in (False, True):
+        project = _with_music(_loud_project(tmp_path, noisy_seconds=3), tmp_path, 1.0)
+        project.mix = AudioMix(1.0, ducking)
+        out = render_project(project, "archivage-av1", tmp_path / f"d{ducking}.mp4")
+        result[ducking] = (_band_db(out, 440, 1.0, 1.5), _band_db(out, 440, 4.2, 1.0))
+    noisy_off, quiet_off = result[False]
+    noisy_on, quiet_on = result[True]
+    assert noisy_off - noisy_on >= 6  # musique baissée d'au moins 6 dB pendant le bruit
+    assert quiet_on > quiet_off - 3  # revenue à son volume dans le silence
+
+
+def test_US12_ducking_with_silent_video_keeps_the_music_level(tmp_path: Path) -> None:
+    from videia.core.music import AudioMix, local_music
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    levels = []
+    for ducking in (False, True):
+        project = _silent_project(tmp_path)
+        project.music = local_music(_music_file(tmp_path, 10))
+        project.mix = AudioMix(1.0, ducking)
+        out = render_project(project, "archivage-av1", tmp_path / f"s{ducking}.mp4")
+        levels.append(_band_db(out, 440))
+    assert levels[1] == pytest.approx(levels[0], abs=1.5)
+
+
+def test_US12_video_volume_without_music_and_invalid_values(tmp_path: Path) -> None:
+    from videia.core.music import AudioMix, MusicError
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _loud_project(tmp_path)
+    project.mix = AudioMix(0.0)
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _band_db(out, 1000) < -50
+    with pytest.raises(MusicError):
+        AudioMix(2.5)
+
+
+def test_US12_mix_survives_save_and_reload(tmp_path: Path) -> None:
+    from videia.core.music import AudioMix
+
+    project = _loud_project(tmp_path)
+    project.mix = AudioMix(0.3, True)
+    save_project(project, tmp_path / "p.json")
+    assert load_project(tmp_path / "p.json").mix == AudioMix(0.3, True)

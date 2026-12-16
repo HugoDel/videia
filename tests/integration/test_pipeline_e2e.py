@@ -154,7 +154,7 @@ def test_e2e_music_transition_titles_together_through_project(tmp_path: Path) ->
     """US6 + US7 + US8 ensemble : scènes -> réglages -> projet -> rechargement -> export unique."""
     import subprocess
 
-    from videia.core.music import local_music
+    from videia.core.music import AudioMix, local_music
     from videia.core.titles import TitleStyle
     from videia.core.transitions import Transition, output_duration
 
@@ -169,9 +169,11 @@ def test_e2e_music_transition_titles_together_through_project(tmp_path: Path) ->
     project.titles = TitleStyle("top-center")
     project.clips[0].place = "Lac d'Annecy"
     project.music = local_music(song)
+    project.mix = AudioMix(0.8, True)  # US12
     save_project(project, tmp_path / "v.videia.json")
     loaded = load_project(tmp_path / "v.videia.json")
     assert loaded.music == project.music and loaded.transition == project.transition
+    assert loaded.mix == AudioMix(0.8, True)
     try:
         pick_encoder(PROFILES[DEFAULT_PROFILE].codec, list_encoders(), works=encoder_works)
     except NoEncoderError:

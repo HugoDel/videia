@@ -75,6 +75,23 @@ def _transition_chain(project: Project) -> list[str]:
     return chains
 
 
+def _mix_chain(project: Project) -> list[str]:
+    """Mixage son des vidéos + musique (US12) : gain des vidéos, ducking facultatif."""
+    mix = project.mix
+    gain = f"volume={mix.video_volume:g}"
+    if not mix.ducking:
+        return [
+            f"[a]{gain}[av]",
+            "[av][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+        ]
+    # la musique est comprimée quand le son des vidéos dépasse le seuil (sidechain)
+    return [
+        f"[a]{gain},asplit=2[av][ak]",
+        "[m][ak]sidechaincompress=threshold=0.02:ratio=10:attack=30:release=600[md]",
+        "[av][md]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+    ]
+
+
 def _music_chain(project: Project, index: int) -> list[str]:
     """Musique de fond : bouclée, coupée à la durée de la vidéo, estompée, mixée au son (US8)."""
     music = project.music
@@ -85,7 +102,7 @@ def _music_chain(project: Project, index: int) -> list[str]:
         f"[{index}:a:0]aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,"
         f"atrim=duration={total:.6f},asetpts=PTS-STARTPTS,volume={music.volume:g},"
         f"afade=t=in:d={min(0.5, fade):.3f},afade=t=out:st={total - fade:.6f}:d={fade:.6f}[m]",
-        "[a][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+        *_mix_chain(project),
     ]
 
 
@@ -146,6 +163,9 @@ def build_render_command(
     if project.music is not None:
         inputs += ["-stream_loop", "-1", "-i", str(project.music.path)]
         chains += _music_chain(project, n_inputs)
+        audio_out = "aout"
+    elif project.mix.video_volume != 1.0:
+        chains.append(f"[a]volume={project.mix.video_volume:g}[aout]")
         audio_out = "aout"
     return [
         ffmpeg,
