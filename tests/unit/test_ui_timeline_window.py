@@ -3,6 +3,7 @@
 
 from pathlib import Path
 
+import pytest
 from pytestqt.qtbot import QtBot
 
 from videia.core.media import VideoInfo
@@ -255,8 +256,8 @@ def test_find_places_only_calls_geocoder_when_asked_and_keeps_manual_places(
     assert w.places[a.resolve()] == "Chez moi" and w.places[b.resolve()] == "Lyon, France"
 
 
-def test_music_dialog_search_select_download_volume_and_remove(
-    qtbot: QtBot, tmp_path: Path
+def test_music_dialog_search_download_volume_remove(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from videia.core.music import Music, MusicError, MusicTrack
     from videia.ui.music_dialog import MusicDialog
