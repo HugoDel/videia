@@ -820,3 +820,37 @@ def test_US12_mix_survives_save_and_reload(tmp_path: Path) -> None:
     project.mix = AudioMix(0.3, True)
     save_project(project, tmp_path / "p.json")
     assert load_project(tmp_path / "p.json").mix == AudioMix(0.3, True)
+
+
+# ---------- Progression d'export (manque signalé par Hugo) ----------
+def test_export_progress_is_reported_increasing_and_ends_at_full(tmp_path: Path) -> None:
+    from videia.core.render import PROGRESS_STEPS, render_project
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "fade")
+    seen: list[tuple[int, int]] = []
+    out = render_project(
+        project, "archivage-av1", tmp_path / "o.mp4", progress=lambda c, t: seen.append((c, t))
+    )
+    assert probe_video(out).duration == pytest.approx(7.0, abs=0.3)  # même résultat qu'avec
+    values = [c for c, _ in seen]
+    assert values[0] == 0 and values[-1] == PROGRESS_STEPS
+    assert values == sorted(values) and len(set(values)) > 2  # plusieurs paliers, jamais en recul
+    assert all(t == PROGRESS_STEPS for _, t in seen)
+
+
+def test_export_progress_failure_still_raises_and_leaves_no_file(tmp_path: Path) -> None:
+    from videia.core.export import ExportError
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    clip = Clip(tmp_path / "absent.mp4", "h264", 320, 240, 25.0, 2.0, True)
+    out = tmp_path / "out.mp4"
+    with pytest.raises(ExportError, match="ffmpeg a échoué"):
+        render_project(
+            Project("t", [clip], [TimelineItem(0, 0.0, 1.0)]),
+            "archivage-av1",
+            out,
+            progress=lambda c, t: None,
+        )
+    assert list(tmp_path.glob("out*")) == []

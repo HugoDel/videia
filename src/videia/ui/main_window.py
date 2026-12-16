@@ -65,7 +65,7 @@ class MainWindow(QMainWindow):
         make_proxy: Callable[[VideoInfo], ProxyLink] | None = None,
         detect: Callable[[Path], list[Scene]] = detect_scenes,
         export: Callable[[str, Path, Path], str] | None = None,
-        render: Callable[[Project, str, Path], Path] = render_project,
+        render: Callable[..., Path] = render_project,
         geocoder: Geocoder | None = None,
     ) -> None:
         super().__init__()
@@ -453,7 +453,7 @@ class MainWindow(QMainWindow):
 
         self._start(
             "export",
-            lambda _p: self._render(project, profile_key, output),
+            lambda progress: self._render(project, profile_key, output, progress=progress),
             done,
             "Export de la timeline…",
         )

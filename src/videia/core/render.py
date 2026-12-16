@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -184,6 +185,30 @@ def build_render_command(
     ]
 
 
+ProgressFn = Callable[[int, int], None]
+PROGRESS_STEPS = 1000
+
+
+def _run_with_progress(cmd: list[str], total: float, progress: ProgressFn) -> None:
+    """Lance ffmpeg et rapporte l'avancement (0..PROGRESS_STEPS) d'après `-progress pipe:1`."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        proc = subprocess.Popen(  # noqa: S603 - commande construite par l'appli
+            cmd, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8", errors="replace"
+        )
+        assert proc.stdout is not None
+        progress(0, PROGRESS_STEPS)
+        for line in proc.stdout:
+            key, _, value = line.strip().partition("=")
+            if key == "out_time_us" and value.isdigit() and total > 0:
+                done = min(PROGRESS_STEPS - 1, int(int(value) / 1e6 / total * PROGRESS_STEPS))
+                progress(done, PROGRESS_STEPS)
+        code = proc.wait()
+        if code != 0:
+            err.seek(0)
+            raise subprocess.CalledProcessError(code, cmd, stderr=err.read())
+        progress(PROGRESS_STEPS, PROGRESS_STEPS)
+
+
 def render_project(
     project: Project,
     profile_key: str,
@@ -191,6 +216,7 @@ def render_project(
     *,
     ffmpeg: str = "ffmpeg",
     run: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    progress: ProgressFn | None = None,
 ) -> Path:
     """Exporte la timeline dans `output` (écriture atomique) et renvoie son chemin."""
     if not project.timeline:
@@ -207,6 +233,10 @@ def render_project(
     try:
         if run is not None:
             run(cmd)
+        elif progress is not None:
+            cmd = [*cmd[:4], "-progress", "pipe:1", "-nostats", *cmd[4:]]
+            total = output_duration(project.timeline, project.transition)
+            _run_with_progress(cmd, total, progress)
         else:
             subprocess.run(cmd, check=True, capture_output=True, text=True)
         os.replace(tmp, output)
