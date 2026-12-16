@@ -14,3 +14,10 @@ Prérequis : une timeline avec au moins 2 plans (*Montage > Créer la timeline a
 2. *Fichier > Exporter…* puis lire le MP4 : fondu visible entre chaque plan, son enchaîné, durée = somme des plans − 0,5 s par jonction.
 3. Choisir « Aucune » : export en coupe franche, durée = somme des plans.
 4. Enregistrer le projet, relancer, rouvrir : *Montage > Transition…* affiche le choix précédent.
+
+## Titres lieu et date (US7)
+Prérequis : une timeline (de préférence avec une vidéo de téléphone/GoPro qui contient la date et le GPS).
+1. *Montage > Titres lieu/date…* : le tableau montre la date de chaque clip. Saisir un lieu (« Annecy »), cocher « Afficher un titre… », choisir le placement et une ou deux lignes → OK.
+2. *Fichier > Exporter…* puis lire le MP4 : le titre « lieu · date » apparaît au début de chaque séquence pendant la durée choisie, avec un fondu.
+3. Avec un clip géolocalisé : *Montage > Chercher les lieux (Internet)…* → message d'avertissement (les coordonnées partent vers OpenStreetMap) → le lieu se remplit dans la fenêtre Titres.
+4. Enregistrer, relancer, rouvrir : titres, placement et lieux sont retrouvés.

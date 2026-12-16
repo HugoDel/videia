@@ -435,3 +435,139 @@ def test_US6_transition_survives_save_and_reload(tmp_path: Path) -> None:
     project = _three_clips_project(tmp_path, "wipe")
     save_project(project, tmp_path / "p.json")
     assert load_project(tmp_path / "p.json").transition == project.transition
+
+
+# ---------- US7 : titres lieu / date ----------
+def _title_project(tmp_path: Path, place: str | None, position: str = "bottom-left", **kw: object):  # type: ignore[no-untyped-def]
+    from videia.core.titles import TitleStyle
+
+    video = make_clip(tmp_path / "t.mp4", "color=c=black:s=640x360:r=25:d=6", audio=True)
+    info = probe_video(video)
+    clip = Clip(info.path, info.codec, info.width, info.height, info.fps, info.duration, True,
+                shot_at="2026-07-14T10:22:11Z", place=place)  # fmt: skip
+    timeline = [TimelineItem(0, 0.0, 3.0), TimelineItem(0, 3.0, 6.0)]
+    style = TitleStyle(position, duration=1.5, **kw)  # type: ignore[arg-type]
+    return Project("t", [clip], timeline, titles=style)
+
+
+def _luma_region(video: Path, t: float, box: str) -> float:
+    """Luminance maximale (0-255, après réduction 16x6) d'une zone `w:h:x:y` à l'instant t."""
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(video), "-frames:v", "1", "-vf",
+         f"crop={box},scale=16:6,format=gray", "-f", "rawvideo", "-"],
+        check=True, capture_output=True,
+    ).stdout  # fmt: skip
+    return float(max(raw))
+
+
+def test_US7_metadata_date_and_gps_are_read_at_probe(tmp_path: Path) -> None:
+    video = tmp_path / "m.mp4"
+    run_ffmpeg("-f", "lavfi", "-i", "testsrc2=d=1:s=320x240:r=25", "-metadata",
+               "creation_time=2026-07-14T10:22:11Z", "-metadata", "location=+45.7640+004.8357/",
+               "-pix_fmt", "yuv420p", str(video))  # fmt: skip
+    info = probe_video(video)
+    assert info.shot_at is not None and info.shot_at.startswith("2026-07-14")
+    assert (info.lat, info.lon) == (pytest.approx(45.764), pytest.approx(4.8357))
+    assert probe_video(make_clip(tmp_path / "n.mp4")).lat is None
+
+
+def test_US7_title_appears_at_sequence_start_then_disappears_only_on_first_item(
+    tmp_path: Path,
+) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _title_project(tmp_path, "Lyon, France")
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    zone = "300:80:0:280"  # bas gauche
+    assert _luma_region(out, 0.8, zone) > 30  # titre affiché (fond noir -> texte blanc)
+    assert _luma_region(out, 2.5, zone) < 5  # disparu après 1,5 s
+    assert _luma_region(out, 3.8, zone) < 5  # 2e plan du même clip : pas de nouveau titre
+
+
+@pytest.mark.parametrize(
+    ("position", "zone", "opposite"),
+    [
+        ("bottom-left", "250:90:0:270", "250:90:390:0"),
+        ("bottom-right", "250:90:390:270", "250:90:0:0"),
+        ("top-left", "250:90:0:0", "250:90:390:270"),
+        ("bottom-center", "200:90:220:270", "200:90:0:0"),
+    ],
+)
+def test_US7_placement(tmp_path: Path, position: str, zone: str, opposite: str) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    out = render_project(
+        _title_project(tmp_path, "Lyon", position), "archivage-av1", tmp_path / "o.mp4"
+    )
+    assert _luma_region(out, 0.8, zone) > 30
+    assert _luma_region(out, 0.8, opposite) < 5
+
+
+def test_US7_two_lines_use_two_rows(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _title_project(tmp_path, "Lyon", two_lines=True)
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _luma_region(out, 0.8, "250:24:0:288") > 30  # ligne du haut
+    assert _luma_region(out, 0.8, "250:24:0:312") > 30  # ligne du bas
+
+
+def test_US7_special_characters_in_place_do_not_break_export(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _title_project(tmp_path, "Côte d'Azur : 100% soleil \\o/")
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _luma_region(out, 0.8, "400:90:0:270") > 30
+
+
+def test_US7_no_place_no_date_means_no_title(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _title_project(tmp_path, None)
+    project.clips[0].shot_at = None
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _luma_region(out, 0.8, "300:80:0:280") < 5
+
+
+def test_US7_titles_disabled_by_default(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+
+    _av1_or_skip()
+    project = _title_project(tmp_path, "Lyon")
+    project.titles = None
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert _luma_region(out, 0.8, "300:80:0:280") < 5
+
+
+def test_US7_titles_with_transitions_and_two_sources(tmp_path: Path) -> None:
+    from videia.core.render import render_project
+    from videia.core.transitions import Transition
+
+    _av1_or_skip()
+    project = _three_clips_project(tmp_path, "fade")
+    for clip in project.clips:
+        clip.place, clip.shot_at = "Annecy", "2026-08-01T09:00:00Z"
+    from videia.core.titles import TitleStyle
+
+    project.titles = TitleStyle("bottom-center")
+    project.transition = Transition("fade", 0.5)
+    out = render_project(project, "archivage-av1", tmp_path / "o.mp4")
+    assert probe_video(out).duration == pytest.approx(7.0, abs=0.3)
+
+
+def test_US7_metadata_and_titles_survive_save_and_reload(tmp_path: Path) -> None:
+    project = _title_project(tmp_path, "Lyon, France")
+    project.clips[0].lat, project.clips[0].lon = 45.76, 4.84
+    save_project(project, tmp_path / "p.json")
+    loaded = load_project(tmp_path / "p.json")
+    assert loaded.titles == project.titles
+    assert (loaded.clips[0].place, loaded.clips[0].lat, loaded.clips[0].shot_at) == (
+        "Lyon, France",
+        45.76,
+        "2026-07-14T10:22:11Z",
+    )

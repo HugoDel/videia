@@ -102,3 +102,49 @@ def test_e2e_with_transition_changes_duration_and_survives_reload(tmp_path: Path
     expected = output_duration(loaded.timeline, loaded.transition)
     assert expected == pytest.approx(total_duration(loaded.timeline) - 1.0, abs=0.1)
     assert result.duration == pytest.approx(expected, abs=0.3) and result.has_audio
+
+
+def test_e2e_titles_from_real_metadata_through_project_to_export(tmp_path: Path) -> None:
+    """US7 : date/GPS lus par ffprobe -> lieu -> projet -> rechargement -> titre dans l'export."""
+    import subprocess
+
+    from videia.core.titles import NominatimGeocoder, TitleStyle
+
+    video = make_three_scene_video(tmp_path / "raw.mp4", size="640x360", seconds=2)
+    tagged = tmp_path / "v.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-c", "copy", "-metadata",
+         "creation_time=2026-07-14T10:22:11Z", "-metadata", "location=+45.7640+004.8357/",
+         str(tagged)],
+        check=True,
+    )  # fmt: skip
+    info = probe_video(tagged)
+    assert (info.lat, info.lon) == (pytest.approx(45.764), pytest.approx(4.8357))
+    geo = NominatimGeocoder(lambda url: b'{"address": {"city": "Lyon", "country": "France"}}')
+    place = geo.reverse(info.lat, info.lon)  # type: ignore[arg-type]
+    project = analyze_videos("v", [info])
+    project.clips[0].place = place
+    project.titles = TitleStyle("bottom-left", two_lines=True, duration=1.0)
+    save_project(project, tmp_path / "v.videia.json")
+    loaded = load_project(tmp_path / "v.videia.json")
+    assert loaded.clips[0].place == "Lyon, France" and loaded.titles == project.titles
+    try:
+        pick_encoder(PROFILES[DEFAULT_PROFILE].codec, list_encoders(), works=encoder_works)
+    except NoEncoderError:
+        pytest.skip("aucun encodeur AV1 utilisable")
+    out = render_project(loaded, DEFAULT_PROFILE, tmp_path / "export.mp4")
+    assert probe_video(out).duration == pytest.approx(6.0, abs=0.3)
+    with_title = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", "0.5", "-i", str(out), "-frames:v", "1", "-vf",
+         "crop=300:120:0:240,scale=16:8,format=gray", "-f", "rawvideo", "-"],
+        check=True, capture_output=True,
+    ).stdout  # fmt: skip
+    plain = render_project(
+        Project(loaded.name, loaded.clips, loaded.timeline), DEFAULT_PROFILE, tmp_path / "p.mp4"
+    )
+    without = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", "0.5", "-i", str(plain), "-frames:v", "1", "-vf",
+         "crop=300:120:0:240,scale=16:8,format=gray", "-f", "rawvideo", "-"],
+        check=True, capture_output=True,
+    ).stdout  # fmt: skip
+    assert with_title != without  # le titre a modifié la zone en bas à gauche

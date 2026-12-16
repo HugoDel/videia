@@ -177,3 +177,79 @@ def test_transition_dialog_returns_choice_and_disables_duration_for_none(qtbot: 
     d.duration.setValue(1.5)
     assert d.duration.isEnabled()
     assert d.selected() == Transition("wipe", 1.5)
+
+
+def _geo_info(path: Path) -> VideoInfo:
+    return VideoInfo(
+        path, "h264", 1920, 1080, 25.0, 10.0, True, "2026-07-14T10:00:00Z", 45.76, 4.84
+    )
+
+
+def test_titles_dialog_roundtrip_and_places(qtbot: QtBot, tmp_path: Path) -> None:
+    from videia.core.titles import TitleStyle
+    from videia.ui.titles_dialog import TitlesDialog
+
+    info = _geo_info(tmp_path / "a.mp4")
+    d = TitlesDialog(None, [info], {})
+    qtbot.addWidget(d)
+    assert d.selected_style() is None and d.selected_places() == {}
+    d.enabled.setChecked(True)
+    d.position.setCurrentIndex(d.position.findData("top-right"))
+    d.two_lines.setChecked(True)
+    d.duration.setValue(4.0)
+    d.table.item(0, 2).setText("  Lyon  ")  # type: ignore[union-attr]
+    assert d.selected_style() == TitleStyle("top-right", True, 4.0)
+    assert d.selected_places() == {info.path: "Lyon"}
+    assert d.table.item(0, 1).text() == "14 juillet 2026"  # type: ignore[union-attr]
+
+
+def test_titles_places_saved_reloaded_and_used_by_export(qtbot: QtBot, tmp_path: Path) -> None:
+    from videia.core.project import Project
+    from videia.core.titles import TitleStyle
+
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = MainWindow(cache_dir=tmp_path / "c", probe=_geo_info, detect=lambda p: [Scene(0, 0.0, 4.0)])
+    qtbot.addWidget(w)
+    w._ask_proxy = lambda plan: False  # type: ignore[method-assign]
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    w.set_titles(TitleStyle("bottom-center"), {media: "Lyon"})
+    w.save_project_to(tmp_path / "p.json")
+
+    w2 = MainWindow(cache_dir=tmp_path / "c", probe=_geo_info)
+    qtbot.addWidget(w2)
+    w2.open_project_from(tmp_path / "p.json")
+    assert w2.title_style == TitleStyle("bottom-center") and w2.places == {media.resolve(): "Lyon"}
+    seen: list[Project] = []
+    w2._render = lambda project, key, out: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
+    with qtbot.waitSignal(w2.task_done, timeout=5000):
+        w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
+    assert seen[0].titles == TitleStyle("bottom-center")
+    assert seen[0].clips[0].place == "Lyon" and seen[0].clips[0].lat == 45.76
+
+
+def test_find_places_only_calls_geocoder_when_asked_and_keeps_manual_places(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    calls: list[tuple[float, float]] = []
+
+    class Fake:
+        def reverse(self, lat: float, lon: float) -> str | None:
+            calls.append((lat, lon))
+            return "Lyon, France"
+
+    a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    a.write_bytes(b"x")
+    b.write_bytes(b"x")
+    w = MainWindow(cache_dir=tmp_path / "c", probe=_geo_info, geocoder=Fake())
+    qtbot.addWidget(w)
+    w._ask_proxy = lambda plan: False  # type: ignore[method-assign]
+    w.import_panel.add_sources([a, b])
+    assert calls == []  # aucun appel réseau à l'import
+    w.places = {a.resolve(): "Chez moi"}
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.find_places()
+    assert calls == [(45.76, 4.84)]  # seulement b
+    assert w.places[a.resolve()] == "Chez moi" and w.places[b.resolve()] == "Lyon, France"
