@@ -92,7 +92,7 @@ def test_export_timeline_uses_render_with_profile_and_originals(
     media.write_bytes(b"x")
     calls: list[tuple[Project, str, Path]] = []
 
-    def fake_render(project: Project, profile: str, output: Path) -> Path:
+    def fake_render(project: Project, profile: str, output: Path, progress: object = None) -> Path:
         calls.append((project, profile, output))
         return output
 
@@ -123,7 +123,7 @@ def test_export_failure_is_reported(qtbot: QtBot, tmp_path: Path) -> None:
     media.write_bytes(b"x")
     w = _window(qtbot, tmp_path, [])
 
-    def failing(project: object, profile: str, output: Path) -> Path:
+    def failing(project: object, profile: str, output: Path, progress: object = None) -> Path:
         raise RuntimeError("disque plein")
 
     w._render = failing  # type: ignore[assignment]
@@ -157,7 +157,7 @@ def test_transition_is_set_saved_reloaded_and_passed_to_export(
 
     seen: list[Project] = []
 
-    def fake_render(project: Project, key: str, out: Path) -> Path:
+    def fake_render(project: Project, key: str, out: Path, progress: object = None) -> Path:
         seen.append(project)
         return out
 
@@ -224,7 +224,7 @@ def test_titles_places_saved_reloaded_and_used_by_export(qtbot: QtBot, tmp_path:
     w2.open_project_from(tmp_path / "p.json")
     assert w2.title_style == TitleStyle("bottom-center") and w2.places == {media.resolve(): "Lyon"}
     seen: list[Project] = []
-    w2._render = lambda project, key, out: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
+    w2._render = lambda project, key, out, progress=None: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
     with qtbot.waitSignal(w2.task_done, timeout=5000):
         w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
     assert seen[0].titles == TitleStyle("bottom-center")
@@ -324,7 +324,7 @@ def test_music_saved_reloaded_and_used_by_export(qtbot: QtBot, tmp_path: Path) -
     w2.open_project_from(tmp_path / "p.json")
     assert w2.music == w.music
     seen: list[Project] = []
-    w2._render = lambda project, key, out: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
+    w2._render = lambda project, key, out, progress=None: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
     with qtbot.waitSignal(w2.task_done, timeout=5000):
         w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
     assert seen[0].music == w.music
@@ -361,7 +361,28 @@ def test_mix_dialog_and_window_roundtrip(qtbot: QtBot, tmp_path: Path) -> None:
     w2.open_project_from(tmp_path / "p.json")
     assert w2.mix == AudioMix(0.7, True) and w2.music == w.music
     seen: list[Project] = []
-    w2._render = lambda project, key, out: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
+    w2._render = lambda project, key, out, progress=None: seen.append(project) or out  # type: ignore[method-assign,func-returns-value]
     with qtbot.waitSignal(w2.task_done, timeout=5000):
         w2.export_timeline("archivage-av1", tmp_path / "o.mp4")
     assert seen[0].mix == AudioMix(0.7, True)
+
+
+def test_export_progress_reaches_the_progress_bar(qtbot: QtBot, tmp_path: Path) -> None:
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"x")
+    w = _window(qtbot, tmp_path, [])
+    steps: list[tuple[int, int]] = []
+
+    def render(project: object, key: str, out: Path, progress: object = None) -> Path:
+        for c in (0, 500, 1000):
+            progress(c, 1000)  # type: ignore[operator]
+        return out
+
+    w._render = render
+    w.progress.valueChanged.connect(lambda v: steps.append((v, w.progress.maximum())))
+    w.import_panel.add_sources([media])
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.build_timeline()
+    with qtbot.waitSignal(w.task_done, timeout=5000):
+        w.export_timeline("whatsapp", tmp_path / "o.mp4")
+    assert (500, 1000) in steps

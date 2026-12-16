@@ -34,3 +34,6 @@ Prérequis : une timeline avec des vidéos qui ont du son + une musique (voir US
 1. *Montage > Mixage audio…* : volume des vidéos 0,5, volume de la musique 0,5 → OK. Exporter : le son des vidéos est plus bas.
 2. Cocher « Baisser la musique quand les vidéos font du bruit » : à l'export, la musique s'efface sous la voix/les bruits et remonte dans les silences.
 3. Volume des vidéos à 0 : seule la musique reste. Sans musique, seul le volume des vidéos est réglable.
+
+## Progression de l'export
+*Fichier > Exporter…* sur une timeline de plusieurs plans : la barre en bas à droite avance de 0 à 100 % pendant l'export (au lieu de rester vide), puis le message « Export terminé » s'affiche.
