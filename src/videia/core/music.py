@@ -161,3 +161,20 @@ def local_music(path: Path) -> Music:
     if path.suffix.lower() not in AUDIO_EXTENSIONS or not path.is_file():
         raise MusicError(f"fichier audio non reconnu : {path}")
     return Music(path)
+
+
+@dataclass(frozen=True)
+class AudioMix:
+    """Mixage (US12) : volume du son des vidéos et baisse automatique de la musique
+    quand les vidéos font du bruit (« ducking »). Le volume de la musique est celui de `Music`."""
+
+    video_volume: float = 1.0
+    ducking: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.video_volume <= MAX_VOLUME:
+            raise MusicError(f"volume des vidéos invalide : {self.video_volume}")
+
+    @property
+    def neutral(self) -> bool:
+        return self.video_volume == 1.0 and not self.ducking

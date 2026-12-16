@@ -232,3 +232,23 @@ def test_music_roundtrip_relative_path_and_legacy(tmp_path: Path) -> None:
     file.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectError):
         load_project(file)
+
+
+def test_mix_roundtrip_and_legacy_default(tmp_path: Path) -> None:
+    import json
+
+    from videia.core.music import AudioMix
+
+    project = _project(tmp_path)
+    project.mix = AudioMix(0.4, True)
+    file = tmp_path / "p.json"
+    save_project(project, file)
+    assert load_project(file).mix == AudioMix(0.4, True)
+    data = json.loads(file.read_text(encoding="utf-8"))
+    del data["mix"]
+    file.write_text(json.dumps(data), encoding="utf-8")
+    assert load_project(file).mix == AudioMix()
+    data["mix"] = {"video_volume": 7}
+    file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ProjectError):
+        load_project(file)

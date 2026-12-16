@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from videia.core.media import VideoInfo
-from videia.core.music import Music, MusicError
+from videia.core.music import AudioMix, Music, MusicError
 from videia.core.titles import TitleError, TitleStyle
 from videia.core.transitions import Transition, TransitionError
 
@@ -67,6 +67,7 @@ class Project:
     transition: Transition = field(default_factory=Transition)
     titles: TitleStyle | None = None  # US7 : None = pas de titres
     music: Music | None = None  # US8 : musique de fond
+    mix: AudioMix = field(default_factory=AudioMix)  # US12
 
 
 def _to_str(path: Path, base: Path) -> str:
@@ -105,6 +106,7 @@ def save_project(project: Project, file: Path) -> None:
         ],
         "timeline": [{"clip": t.clip, "start": t.start, "end": t.end} for t in project.timeline],
         "transition": {"kind": project.transition.kind, "duration": project.transition.duration},
+        "mix": {"video_volume": project.mix.video_volume, "ducking": project.mix.ducking},
         "music": (
             None
             if project.music is None
@@ -167,6 +169,8 @@ def load_project(file: Path) -> Project:
         transition = Transition(
             str(raw.get("kind", "none")), float(raw.get("duration", Transition().duration))
         )
+        raw_mix = data.get("mix") or {}
+        mix = AudioMix(float(raw_mix.get("video_volume", 1.0)), bool(raw_mix.get("ducking", False)))
         raw_music = data.get("music")
         music = (
             None
@@ -206,7 +210,13 @@ def load_project(file: Path) -> Project:
         if not 0 <= t.start < t.end <= clips[t.clip].duration + 0.01:
             raise ProjectError(f"Projet invalide : plage {t.start}-{t.end} hors du clip ({file})")
     return Project(
-        name=name, clips=clips, timeline=timeline, transition=transition, titles=titles, music=music
+        name=name,
+        clips=clips,
+        timeline=timeline,
+        transition=transition,
+        titles=titles,
+        music=music,
+        mix=mix,
     )
 
 

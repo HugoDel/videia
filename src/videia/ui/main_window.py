@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from videia.core.analysis import detect_all, timeline_from_scenes
 from videia.core.export import export_file, get_profile
 from videia.core.media import VideoInfo, probe_video
-from videia.core.music import Music, MusicTrack, download_track
+from videia.core.music import AudioMix, Music, MusicTrack, download_track
 from videia.core.project import (
     Project,
     ProjectError,
@@ -36,6 +36,7 @@ from videia.core.titles import Geocoder, NominatimGeocoder, TitleStyle
 from videia.core.transitions import KINDS, Transition
 from videia.ui.export_dialog import ExportDialog
 from videia.ui.import_panel import ImportPanel
+from videia.ui.mix_dialog import MixDialog
 from videia.ui.music_dialog import MusicDialog
 from videia.ui.proxy_dialog import ProxyOfferDialog
 from videia.ui.scenes_panel import ScenesPanel
@@ -82,6 +83,7 @@ class MainWindow(QMainWindow):
         self.title_style: TitleStyle | None = None  # US7
         self.places: dict[Path, str] = {}  # US7 : lieu de chaque clip (par chemin d'original)
         self.music: Music | None = None  # US8
+        self.mix = AudioMix()  # US12
         self.transition = Transition()  # US6 : appliquée entre tous les plans
         self._workers: list[Worker] = []
 
@@ -133,6 +135,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("&Transition…", self._choose_transition))
         edit_menu.addAction(self._action("T&itres lieu/date…", self._choose_titles))
         edit_menu.addAction(self._action("&Musique…", self._choose_music))
+        edit_menu.addAction(self._action("Mi&xage audio…", self._choose_mix))
         edit_menu.addAction(
             self._action("Chercher les &lieux (Internet)…", self._confirm_find_places)
         )
@@ -260,6 +263,7 @@ class MainWindow(QMainWindow):
         project.transition = self.transition
         project.titles = self.title_style
         project.music = self.music
+        project.mix = self.mix
         for clip in project.clips:
             clip.place = self.places.get(clip.path)
         return project
@@ -273,6 +277,19 @@ class MainWindow(QMainWindow):
         dialog = MusicDialog(self.music, self._download_track, parent=self)
         dialog.exec()
         self.set_music(dialog.music)
+
+    def _choose_mix(self) -> None:
+        dialog = MixDialog(self.mix, self.music, self)
+        if dialog.exec() == MixDialog.DialogCode.Accepted:
+            self.set_mix(dialog.selected_mix(), dialog.selected_music_volume())
+
+    def set_mix(self, mix: AudioMix, music_volume: float | None = None) -> None:
+        self.mix = mix
+        if self.music is not None and music_volume is not None:
+            self.music.volume = music_volume
+        self.statusBar().showMessage(
+            f"Mixage : vidéos {mix.video_volume:g}" + (", ducking" if mix.ducking else "")
+        )
 
     def set_music(self, music: Music | None) -> None:
         self.music = music
@@ -374,6 +391,7 @@ class MainWindow(QMainWindow):
         self.transition = project.transition
         self.title_style = project.titles
         self.music = project.music
+        self.mix = project.mix
         self.places = {c.path: c.place for c in project.clips if c.place}
         self.refresh_timeline()
         for original, proxy in proxies.items():

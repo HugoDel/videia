@@ -28,3 +28,9 @@ Prérequis : une timeline ; pour la recherche en ligne, un identifiant d'API Jam
 2. *Fichier > Exporter…* : la musique est audible sous le son des vidéos, boucle si elle est plus courte, s'estompe à la fin.
 3. Même fenêtre : saisir l'identifiant, un mot-clé (« calme ») → *Rechercher* → choisir une piste → *Utiliser la piste choisie* : la ligne de crédit (titre, artiste, licence) s'affiche, à copier dans la description de la vidéo.
 4. *Retirer la musique* puis exporter : plus de musique. Enregistrer/rouvrir le projet : la musique et son volume sont conservés.
+
+## Mixage audio (US12)
+Prérequis : une timeline avec des vidéos qui ont du son + une musique (voir US8).
+1. *Montage > Mixage audio…* : volume des vidéos 0,5, volume de la musique 0,5 → OK. Exporter : le son des vidéos est plus bas.
+2. Cocher « Baisser la musique quand les vidéos font du bruit » : à l'export, la musique s'efface sous la voix/les bruits et remonte dans les silences.
+3. Volume des vidéos à 0 : seule la musique reste. Sans musique, seul le volume des vidéos est réglable.
