@@ -22,6 +22,7 @@ from videia.core.export import export_file, get_profile
 from videia.core.media import VideoInfo, probe_video
 from videia.core.music import AudioMix, Music, MusicTrack, download_track
 from videia.core.music_ai import suggest_prompt
+from videia.core.music_elevenlabs import make_elevenlabs
 from videia.core.project import (
     Project,
     ProjectError,
@@ -304,6 +305,7 @@ class MainWindow(QMainWindow):
         dialog = MusicDialog(
             self.music,
             self._download_track,
+            make_generator=make_elevenlabs,
             parent=self,
             generate_dir=self.cache.directory.parent / "musique",
             suggestion=suggest_prompt(self._project("musique")),
