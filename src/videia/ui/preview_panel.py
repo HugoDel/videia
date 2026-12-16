@@ -10,9 +10,16 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QObject, QUrl, Signal
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+try:  # QtMultimedia peut manquer de bibliothèques système (ex. libva sous Linux minimal)
+    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimediaWidgets import QVideoWidget
+
+    MULTIMEDIA_ERROR = ""
+except ImportError as exc:  # pragma: no cover - dépend de la machine
+    QAudioOutput = QMediaPlayer = QVideoWidget = None  # type: ignore[assignment,misc]
+    MULTIMEDIA_ERROR = str(exc)
 
 from videia.core.project import Project
 from videia.core.timeline import locate, offsets, total_duration
@@ -100,9 +107,9 @@ class PreviewController(QObject):
             self._player.setPosition(position_ms)
 
     def _on_status(self, status: Any) -> None:
-        if self._pending_seek_ms is not None and status in (
-            QMediaPlayer.MediaStatus.LoadedMedia,
-            QMediaPlayer.MediaStatus.BufferedMedia,
+        if self._pending_seek_ms is not None and getattr(status, "name", str(status)) in (
+            "LoadedMedia",
+            "BufferedMedia",
         ):
             ms, self._pending_seek_ms = self._pending_seek_ms, None
             self._player.setPosition(ms)
@@ -134,6 +141,16 @@ class PreviewPanel(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.play_button = QPushButton("▶ Lecture")
+        self.label = QLabel("Aperçu avec les proxies. Transitions, titres et musique : à l'export.")
+        self.label.setWordWrap(True)
+        if QMediaPlayer is None:
+            self.controller = None
+            self.play_button.setEnabled(False)
+            self.label.setText(f"Aperçu indisponible (QtMultimedia : {MULTIMEDIA_ERROR})")
+            layout = QVBoxLayout(self)
+            layout.addWidget(self.label)
+            return
         self.video = QVideoWidget()
         self.video.setMinimumSize(320, 180)
         self._player = QMediaPlayer(self)
@@ -141,10 +158,7 @@ class PreviewPanel(QWidget):
         self._player.setAudioOutput(self._audio)
         self._player.setVideoOutput(self.video)
         self.controller = PreviewController(self._player, self)
-        self.play_button = QPushButton("▶ Lecture")
         self.play_button.clicked.connect(self.controller.toggle)
-        self.label = QLabel("Aperçu avec les proxies. Transitions, titres et musique : à l'export.")
-        self.label.setWordWrap(True)
         self.controller.state_changed.connect(
             lambda playing: self.play_button.setText("⏸ Pause" if playing else "▶ Lecture")
         )
@@ -161,8 +175,11 @@ class PreviewPanel(QWidget):
         layout.addWidget(self.label)
 
     def set_project(self, project: Project) -> None:
+        if self.controller is None:
+            return
         self.controller.set_project(project)
         self.play_button.setEnabled(bool(project.timeline))
 
     def seek(self, seconds: float) -> None:
-        self.controller.seek(seconds)
+        if self.controller is not None:
+            self.controller.seek(seconds)
